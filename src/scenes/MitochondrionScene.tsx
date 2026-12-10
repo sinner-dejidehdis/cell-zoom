@@ -6,6 +6,9 @@ import { makeAnchor } from '../engine/anchors';
 import { getData } from '../engine/data';
 import { contextDetail } from '../engine/pocket';
 import { getSim } from '../engine/store';
+import { ChainActivity } from './ChainActivity';
+import { MembraneProteins, placeTransporters } from './MembraneProteins';
+import { FOOTPRINT, Respirasomes, placeRespirasomes } from './Respirasomes';
 import type { SceneProps } from './types';
 import { fixTransparency } from './util';
 
@@ -42,10 +45,26 @@ export function MitochondrionScene({ role, hidden, hover }: SceneProps) {
     });
     return out;
   }, [model]);
+  const respirasomes = useMemo(() => {
+    const obstacles: { c: THREE.Vector3; r: number }[] = [];
+    model.updateMatrixWorld(true);
+    model.traverse((o) => {
+      if (!o.name.startsWith('Nucleoid') && !o.name.startsWith('Mitoribosome')) return;
+      const s = new THREE.Box3().setFromObject(o).getBoundingSphere(new THREE.Sphere());
+      // Leave room for the drift (up to 0.1 units, about 5 nm).
+      obstacles.push({ c: s.center, r: s.radius + 0.1 });
+    });
+    return placeRespirasomes(obstacles);
+  }, [model]);
+  const transporters = useMemo(() => placeTransporters(
+    getData().membraneProteins,
+    respirasomes.map((r) => ({ c: new THREE.Vector3().setFromMatrixPosition(r.matrix), r: FOOTPRINT })),
+  ), [respirasomes]);
   const clock = useRef(0);
   const geometry = useMemo(proxyGeometry, []);
   const anchors = useMemo(() => mitoSites.map((_, i) => makeAnchor('mitochondrion', i, new THREE.Vector3())), [mitoSites]);
 
+  const atpMatrices = useMemo(() => anchors.map((a) => a.matrix), [anchors]);
   const ref = useRef<THREE.InstancedMesh>(null);
   const markerRef = useRef<THREE.Points>(null);
   useFrame((_, delta) => {
@@ -99,6 +118,9 @@ export function MitochondrionScene({ role, hidden, hover }: SceneProps) {
   return (
     <group>
       <primitive object={model} />
+      <Respirasomes placements={respirasomes} isParent={role === 'parent'} />
+      <MembraneProteins transporters={transporters} isParent={role === 'parent'} />
+      <ChainActivity placements={respirasomes} atpMatrices={atpMatrices} transporters={transporters} active={role === 'current'} />
       <instancedMesh ref={ref} args={[geometry, undefined, anchors.length]} userData={{ anchorLevel: 'mitochondrion' }}>
         <meshStandardMaterial emissive="#ffffff" emissiveIntensity={0.25} roughness={0.4} />
       </instancedMesh>

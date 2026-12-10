@@ -48,6 +48,81 @@ export interface SiteData {
   bonds: [number, number][];
 }
 
+export interface Cofactor {
+  chain: string;
+  type: string;
+  complex: 'I' | 'III' | 'IV';
+  xyz: [number, number, number];
+}
+
+/** Respiratory supercomplex I + III2 + IV (PDB 5XTH): one low-resolution surface per complex, in angstrom,
+ * y = membrane normal towards the matrix, origin on the membrane mid-plane. */
+export interface Respirasome {
+  parts: { complex: 'I' | 'III' | 'IV'; geometry: THREE.BufferGeometry }[];
+  cofactors: Cofactor[];
+  bounds: { min: [number, number, number]; max: [number, number, number] };
+  /** One electron's route, FMN of complex I to the heme a3-CuB centre of complex IV. */
+  electronPath: { label: string; xyz: [number, number, number] }[];
+  /** In-plane (x, z) positions where protons cross the membrane or are released, per complex. */
+  protonSites: Record<'I' | 'III' | 'IV', [number, number][]>;
+}
+
+interface RespirasomeMeta {
+  parts: { complex: 'I' | 'III' | 'IV'; vertexOffset: number; vertexCount: number; indexOffset: number; indexCount: number }[];
+  cofactors: Cofactor[];
+  bounds: Respirasome['bounds'];
+  electronPath: Respirasome['electronPath'];
+  protonSites: Respirasome['protonSites'];
+}
+
+async function loadRespirasome(): Promise<Respirasome> {
+  const [meta, bin] = await Promise.all([
+    fetch(asset('data/respirasome.json')).then((r) => r.json() as Promise<RespirasomeMeta>),
+    fetch(asset('data/respirasome.bin')).then((r) => r.arrayBuffer()),
+  ]);
+  const parts = meta.parts.map((p) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bin, p.vertexOffset, p.vertexCount * 3), 3));
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(bin, p.indexOffset, p.indexCount), 1));
+    g.computeVertexNormals();
+    return { complex: p.complex, geometry: g };
+  });
+  return { parts, cofactors: meta.cofactors, bounds: meta.bounds, electronPath: meta.electronPath, protonSites: meta.protonSites };
+}
+
+/** Transport proteins of the mitochondrial membranes (VDAC, MCU, ANT), each in its own membrane frame. */
+export interface MembraneProtein {
+  name: 'VDAC' | 'MCU' | 'ANT';
+  pdbId: string;
+  parts: { name: string; geometry: THREE.BufferGeometry }[];
+  /** Radius of the part inside the membrane, angstrom. */
+  footprintRadius: number;
+}
+
+async function loadMembraneProteins(): Promise<Record<MembraneProtein['name'], MembraneProtein>> {
+  type Meta = { proteins: { name: MembraneProtein['name']; pdbId: string; footprintRadius: number; parts: { name: string; vertexOffset: number; vertexCount: number; indexOffset: number; indexCount: number }[] }[] };
+  const [meta, bin] = await Promise.all([
+    fetch(asset('data/membrane-proteins.json')).then((r) => r.json() as Promise<Meta>),
+    fetch(asset('data/membrane-proteins.bin')).then((r) => r.arrayBuffer()),
+  ]);
+  const out = {} as Record<MembraneProtein['name'], MembraneProtein>;
+  for (const p of meta.proteins) {
+    out[p.name] = {
+      name: p.name,
+      pdbId: p.pdbId,
+      footprintRadius: p.footprintRadius,
+      parts: p.parts.map((q) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bin, q.vertexOffset, q.vertexCount * 3), 3));
+        g.setIndex(new THREE.BufferAttribute(new Uint32Array(bin, q.indexOffset, q.indexCount), 1));
+        g.computeVertexNormals();
+        return { name: q.name, geometry: g };
+      }),
+    };
+  }
+  return out;
+}
+
 export interface Data {
   cell: THREE.Group;
   /** Low-detail mitochondrion for the cell level: outer membrane, and inner membrane with cristae. */
@@ -56,6 +131,8 @@ export interface Data {
   mitoSites: MitoSite[];
   atp: Structure;
   site: SiteData;
+  respirasome: Respirasome;
+  membraneProteins: Record<MembraneProtein['name'], MembraneProtein>;
 }
 
 let data: Data | null = null;
@@ -91,21 +168,23 @@ async function loadAtp(): Promise<Structure> {
 
 export async function loadAll(onProgress: (done: number, total: number) => void): Promise<Data> {
   let done = 0;
-  const total = 6;
+  const total = 8;
   const tick = <T,>(p: Promise<T>) => p.then((v) => (onProgress(++done, total), v));
-  const [cell, mito, sites, atp, site, lod] = await Promise.all([
+  const [cell, mito, sites, atp, site, lod, respirasome, membraneProteins] = await Promise.all([
     tick(loadGltf('models/cell.glb')),
     tick(loadGltf('models/mitochondrion.glb')),
     tick(fetch(asset('models/mitochondrion-sites.json')).then((r) => r.json() as Promise<{ sites: MitoSite[] }>)),
     tick(loadAtp()),
     tick(fetch(asset('data/atp-synthase-site.json')).then((r) => r.json() as Promise<SiteData>)),
     tick(loadGltf('models/mitochondrion-lod.glb')),
+    tick(loadRespirasome()),
+    tick(loadMembraneProteins()),
   ]);
   const geometryOf = (name: string) => {
     const m = lod.getObjectByName(name) as THREE.Mesh | undefined;
     if (!m) throw new Error(`mitochondrion-lod.glb has no ${name}`);
     return m.geometry;
   };
-  data = { cell, mito, mitoSites: sites.sites, atp, site, mitoLod: { outer: geometryOf('Outer'), inner: geometryOf('Inner') } };
+  data = { cell, mito, mitoSites: sites.sites, atp, site, respirasome, membraneProteins, mitoLod: { outer: geometryOf('Outer'), inner: geometryOf('Inner') } };
   return data;
 }
