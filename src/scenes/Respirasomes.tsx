@@ -12,17 +12,17 @@ import { getData } from '../engine/data';
 import { contextDetail } from '../engine/pocket';
 
 // Crista geometry, copied from tools/blender/build_mitochondrion.py (1 unit = 50 nm). Keep the two in sync.
-const NM = 1 / 50;
-const MEMBRANE = 7 * NM;
-const CRISTA_T = ((25 + 2 * 7) * NM) / 2;
-const IBM_RADIUS = 4.0 - 13 * NM;
-const WALL_GAP = 15 * NM;
-const CRISTA_XS = [-8.4, -6.3, -4.2, -2.1, 0.0, 2.1, 4.2, 6.3, 8.4];
-const CRISTA_AXES = [3.0, 2.5];
-const CRISTA_OFFSET = 1.0;
+export const NM = 1 / 50;
+export const MEMBRANE = 7 * NM;
+export const CRISTA_T = ((25 + 2 * 7) * NM) / 2;
+export const IBM_RADIUS = 4.0 - 13 * NM;
+export const WALL_GAP = 15 * NM;
+export const CRISTA_XS = [-8.4, -6.3, -4.2, -2.1, 0.0, 2.1, 4.2, 6.3, 8.4];
+export const CRISTA_AXES = [3.0, 2.5];
+export const CRISTA_OFFSET = 1.0;
 
 /** Footprint radius of one supercomplex in the membrane plane (about 18 nm), in units. */
-const FOOTPRINT = 18 * NM;
+export const FOOTPRINT = 18 * NM;
 /** Keep this far inside the rim centre line, clear of the ATP synthase dimer rows on the rim. */
 const RIM_MARGIN = 27 * NM;
 /** Minimum centre-to-centre spacing. Chosen so that about one supercomplex is drawn per 3.4 ATP synthase
@@ -32,7 +32,7 @@ const SPACING = 58 * NM;
 
 export const COMPLEX_COLOR: Record<'I' | 'III' | 'IV', string> = { I: '#5b8def', III: '#49b6a6', IV: '#b57edc' };
 
-function mulberry32(seed: number) {
+export function mulberry32(seed: number) {
   return () => {
     seed |= 0;
     seed = (seed + 0x6d2b79f5) | 0;

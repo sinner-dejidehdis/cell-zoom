@@ -7,7 +7,8 @@ import { getData } from '../engine/data';
 import { contextDetail } from '../engine/pocket';
 import { getSim } from '../engine/store';
 import { ChainActivity } from './ChainActivity';
-import { Respirasomes, placeRespirasomes } from './Respirasomes';
+import { MembraneProteins, placeTransporters } from './MembraneProteins';
+import { FOOTPRINT, Respirasomes, placeRespirasomes } from './Respirasomes';
 import type { SceneProps } from './types';
 import { fixTransparency } from './util';
 
@@ -55,6 +56,10 @@ export function MitochondrionScene({ role, hidden, hover }: SceneProps) {
     });
     return placeRespirasomes(obstacles);
   }, [model]);
+  const transporters = useMemo(() => placeTransporters(
+    getData().membraneProteins,
+    respirasomes.map((r) => ({ c: new THREE.Vector3().setFromMatrixPosition(r.matrix), r: FOOTPRINT })),
+  ), [respirasomes]);
   const clock = useRef(0);
   const geometry = useMemo(proxyGeometry, []);
   const anchors = useMemo(() => mitoSites.map((_, i) => makeAnchor('mitochondrion', i, new THREE.Vector3())), [mitoSites]);
@@ -114,7 +119,8 @@ export function MitochondrionScene({ role, hidden, hover }: SceneProps) {
     <group>
       <primitive object={model} />
       <Respirasomes placements={respirasomes} isParent={role === 'parent'} />
-      <ChainActivity placements={respirasomes} atpMatrices={atpMatrices} active={role === 'current'} />
+      <MembraneProteins transporters={transporters} isParent={role === 'parent'} />
+      <ChainActivity placements={respirasomes} atpMatrices={atpMatrices} transporters={transporters} active={role === 'current'} />
       <instancedMesh ref={ref} args={[geometry, undefined, anchors.length]} userData={{ anchorLevel: 'mitochondrion' }}>
         <meshStandardMaterial emissive="#ffffff" emissiveIntensity={0.25} roughness={0.4} />
       </instancedMesh>

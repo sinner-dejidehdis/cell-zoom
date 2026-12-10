@@ -3,7 +3,9 @@
 //                  complex III Qo -> Rieske -> c1 -> cytochrome c -> CuA -> heme a -> heme a3/CuB);
 //   red dots     - protons: pumped from the matrix into the crista lumen by complexes I, III and IV, and
 //                  flowing back to the matrix through the ATP synthases;
-//   green dots   - ATP leaving the F1 head.
+//   green dots   - ATP leaving the F1 head, then leaving the mitochondrion through ANT (inner membrane) and
+//                  VDAC (outer membrane), one orange ADP coming in for each;
+//   blue dots    - Ca2+ entering through VDAC and the calcium uniporter (MCU), more when the model's Ca2+ rises.
 // Counts per pair of electrons are the textbook values (I: 4 H+, III: 4 H+ released to the lumen,
 // IV: 2 H+ pumped + 2 used to make water); 8 H+ turn the human c8 ring once and make 3 ATP (Watt et al. 2010).
 // Pace: slowed down a great deal (an ATP synthase turns about 100 times a second at full speed, Watt et al.
@@ -16,13 +18,16 @@ import { getData } from '../engine/data';
 import { getSim } from '../engine/store';
 import { VGK_MAX } from '../sim/betaCell';
 import { sim } from '../sim/client';
+import type { Transporters } from './MembraneProteins';
 import type { Placement } from './Respirasomes';
 
 const CAPACITY = 6000;
 /** NADH (electron pairs) per supercomplex per second on screen, at the largest glycolytic flux. */
 const CYCLES_MAX = 2;
-const COLOR = { e: new THREE.Color('#fff35c'), h: new THREE.Color('#ff4d6d'), atp: new THREE.Color('#8cff7a') };
-const RADIUS = { e: 8, h: 7, atp: 9 }; // angstrom, illustrative
+const COLOR = { e: new THREE.Color('#fff35c'), h: new THREE.Color('#ff4d6d'), atp: new THREE.Color('#8cff7a'), adp: new THREE.Color('#ffa23a'), ca: new THREE.Color('#4dd2ff') };
+const RADIUS = { e: 8, h: 7, atp: 9, adp: 9, ca: 7 }; // angstrom, illustrative
+/** Ca2+ ions per uniporter per second on screen at 0.5 uM submembrane Ca2+ in the model (illustrative). */
+const CA_PER_MCU = 1.5;
 
 interface Particle {
   keys: Float32Array; // x, y, z, t (t relative to start, s) per key, in mitochondrion units
@@ -39,13 +44,18 @@ function rand(a: number, b: number) {
   return a + Math.random() * (b - a);
 }
 
+/** Submembrane Ca2+ of the beta-cell model, scaled so 0.5 uM -> 1 (illustrative scale). */
+function modelCa(): number {
+  return THREE.MathUtils.clamp((sim.latest?.cam ?? 0) / 0.5, 0, 2);
+}
+
 /** Relative glycolytic flux into the mitochondria in the beta-cell model, 0..1. */
 function modelFlux(): number {
   const v = sim.latest?.vgapdh ?? 0;
   return THREE.MathUtils.clamp(v / (2 * VGK_MAX), 0, 1);
 }
 
-export function ChainActivity({ placements, atpMatrices, active }: { placements: Placement[]; atpMatrices: THREE.Matrix4[]; active: boolean }) {
+export function ChainActivity({ placements, atpMatrices, transporters, active }: { placements: Placement[]; atpMatrices: THREE.Matrix4[]; transporters: Transporters; active: boolean }) {
   const { respirasome: R } = getData();
   // Two pools: electrons run inside the proteins, so they are drawn on top of everything (otherwise the
   // whole route would be hidden); protons and ATP are drawn normally.
@@ -68,6 +78,8 @@ export function ChainActivity({ placements, atpMatrices, active }: { placements:
     cycle: placements.map(() => Math.random()),
     atpH: atpMatrices.map(() => Math.random() * 3),
     atpMade: atpMatrices.map(() => 0),
+    ca: 0,
+    caLevel: 0,
   });
 
   // Electron route timing (seconds after the cycle starts) for each key of R.electronPath.
@@ -95,7 +107,7 @@ export function ChainActivity({ placements, atpMatrices, active }: { placements:
     s.t += dt;
     s.flux += (modelFlux() - s.flux) * Math.min(1, dt * 0.7);
 
-    const spawn = (kind: 'e' | 'h' | 'atp', m: THREE.Matrix4, local: number[][], times: number[], t0: number, fade = 0.35) => {
+    const spawn = (kind: keyof typeof COLOR, m: THREE.Matrix4, local: number[][], times: number[], t0: number, fade = 0.35) => {
       if (s.particles.length >= CAPACITY) return;
       const keys = new Float32Array(local.length * 4);
       local.forEach((p, i) => {
@@ -136,6 +148,35 @@ export function ChainActivity({ placements, atpMatrices, active }: { placements:
       for (let k = 0; k < 2; k++) spawn('h', m, [[a3[0] + rand(-20, 20), 50, a3[2] + rand(-20, 20)], a3], [0, 0.6].map((v) => v + route.tA3 - 0.6 + k * 0.2), t0, 0.1);
     });
 
+    // ATP out, ADP in: one exchange by a random ANT, then a pass through a random VDAC, per ATP made.
+    const pick = (list: THREE.Matrix4[]) => list[Math.floor(Math.random() * list.length)];
+    const through = (kind: 'atp' | 'adp' | 'ca', m: THREE.Matrix4, fromY: number, toY: number, delay: number) => {
+      const a = rand(0, Math.PI * 2);
+      const d = rand(10, 30);
+      spawn(kind, m, [[d * Math.cos(a), fromY, d * Math.sin(a)], [0, fromY * 0.4, 0], [0, toY * 0.4, 0], [d * Math.sin(a), toY, d * Math.cos(a)]], [0, 0.4, 0.9, 1.5].map((v) => v + delay), s.t, 0.3);
+    };
+    const exchange = () => {
+      const d = rand(1.5, 3);
+      if (transporters.ant.length) {
+        const m = pick(transporters.ant);
+        through('atp', m, 60, -60, d); // ANT: +y is the matrix
+        through('adp', m, -60, 60, d + 0.2);
+      }
+      if (transporters.vdac.length) {
+        const m = pick(transporters.vdac);
+        through('atp', m, 50, -60, d + 1.2); // VDAC: +y is the inside
+        through('adp', m, -60, 50, d + 1.4);
+      }
+    };
+    // Ca2+ in through VDAC and the uniporter.
+    s.caLevel += (modelCa() - s.caLevel) * Math.min(1, dt * 0.7);
+    s.ca += CA_PER_MCU * s.caLevel * transporters.mcu.length * dt;
+    while (s.ca >= 1) {
+      s.ca -= 1;
+      if (transporters.vdac.length) through('ca', pick(transporters.vdac), -60, 50, 0);
+      if (transporters.mcu.length) through('ca', pick(transporters.mcu), -110, 90, 1.2); // MCU: +y is the matrix
+    }
+
     // ATP synthases: on average they take back as many protons as the complexes pump (10 per electron pair).
     const perSynthase = (10 * CYCLES_MAX * s.flux * placements.length) / Math.max(1, atpMatrices.length);
     atpMatrices.forEach((m, i) => {
@@ -157,6 +198,7 @@ export function ChainActivity({ placements, atpMatrices, active }: { placements:
           s.atpMade[i] -= 1;
           const dir = new THREE.Vector3(rand(-1, 1), rand(-0.2, 0.6), rand(-1, 1)).normalize();
           spawn('atp', m, [[dir.x * 50, 135 + dir.y * 50, dir.z * 50], [dir.x * 110, 135 + dir.y * 110, dir.z * 110]], [1.2, 2.6], s.t, 0.5);
+          exchange();
         }
       }
     });
