@@ -61,12 +61,18 @@ export interface Respirasome {
   parts: { complex: 'I' | 'III' | 'IV'; geometry: THREE.BufferGeometry }[];
   cofactors: Cofactor[];
   bounds: { min: [number, number, number]; max: [number, number, number] };
+  /** One electron's route, FMN of complex I to the heme a3-CuB centre of complex IV. */
+  electronPath: { label: string; xyz: [number, number, number] }[];
+  /** In-plane (x, z) positions where protons cross the membrane or are released, per complex. */
+  protonSites: Record<'I' | 'III' | 'IV', [number, number][]>;
 }
 
 interface RespirasomeMeta {
   parts: { complex: 'I' | 'III' | 'IV'; vertexOffset: number; vertexCount: number; indexOffset: number; indexCount: number }[];
   cofactors: Cofactor[];
   bounds: Respirasome['bounds'];
+  electronPath: Respirasome['electronPath'];
+  protonSites: Respirasome['protonSites'];
 }
 
 async function loadRespirasome(): Promise<Respirasome> {
@@ -81,7 +87,7 @@ async function loadRespirasome(): Promise<Respirasome> {
     g.computeVertexNormals();
     return { complex: p.complex, geometry: g };
   });
-  return { parts, cofactors: meta.cofactors, bounds: meta.bounds };
+  return { parts, cofactors: meta.cofactors, bounds: meta.bounds, electronPath: meta.electronPath, protonSites: meta.protonSites };
 }
 
 export interface Data {

@@ -6,6 +6,7 @@ import { makeAnchor } from '../engine/anchors';
 import { getData } from '../engine/data';
 import { contextDetail } from '../engine/pocket';
 import { getSim } from '../engine/store';
+import { ChainActivity } from './ChainActivity';
 import { Respirasomes, placeRespirasomes } from './Respirasomes';
 import type { SceneProps } from './types';
 import { fixTransparency } from './util';
@@ -58,6 +59,7 @@ export function MitochondrionScene({ role, hidden, hover }: SceneProps) {
   const geometry = useMemo(proxyGeometry, []);
   const anchors = useMemo(() => mitoSites.map((_, i) => makeAnchor('mitochondrion', i, new THREE.Vector3())), [mitoSites]);
 
+  const atpMatrices = useMemo(() => anchors.map((a) => a.matrix), [anchors]);
   const ref = useRef<THREE.InstancedMesh>(null);
   const markerRef = useRef<THREE.Points>(null);
   useFrame((_, delta) => {
@@ -112,6 +114,7 @@ export function MitochondrionScene({ role, hidden, hover }: SceneProps) {
     <group>
       <primitive object={model} />
       <Respirasomes placements={respirasomes} isParent={role === 'parent'} />
+      <ChainActivity placements={respirasomes} atpMatrices={atpMatrices} active={role === 'current'} />
       <instancedMesh ref={ref} args={[geometry, undefined, anchors.length]} userData={{ anchorLevel: 'mitochondrion' }}>
         <meshStandardMaterial emissive="#ffffff" emissiveIntensity={0.25} roughness={0.4} />
       </instancedMesh>

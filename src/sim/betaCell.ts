@@ -41,6 +41,8 @@ const Kpfk = 4.0, Xpfk = 0.01, hpfk = 2.5, Vpfk_max = 0.000556, hact = 1.0, hx =
 const Kfba = 0.005, Vfba_max = 0.000139, Pfba = 0.5, Qfba = 0.275;
 const Kgapdh = 0.005, Vgapdh_max = 0.00139;
 const kA = 0.0001;
+/** Glucokinase maximum rate (mM/ms); twice this is the most G3P per ms glycolysis can hand to mitochondria. */
+export const VGK_MAX = Vgk_max;
 
 // ---- granule fusion (exoc-human-new.ode) ----
 const Fmax = 1; // per second

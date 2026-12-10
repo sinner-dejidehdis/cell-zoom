@@ -117,6 +117,62 @@ def taubin(verts, faces, iterations=10, lam=0.5, mu=-0.53):
     return v
 
 
+def electron_path(cofactors, chain_ca):
+    """One electron's route through the supercomplex, as a list of {label, xyz}, plus the places where
+    protons cross the membrane. Simplified: the Q cycle's second electron (b hemes) is not followed, and
+    the mobile carriers (ubiquinone in the membrane, cytochrome c in the crista lumen) are drawn as a
+    straight hop between the complexes."""
+    P = lambda c: np.array(c["xyz"])
+    I = [c for c in cofactors if c["complex"] == "I"]
+    # Complex I: FMN, then the Fe-S chain to N2 (the cluster on chain C, NDUFS7), nearest neighbour first.
+    # N1a (the [2Fe-2S] on NDUFV2, chain O) is off the main path and left out.
+    cur = next(c for c in I if c["type"] == "FMN")
+    route = [("FMN", cur)]
+    left = [c for c in I if c is not cur and not (c["chain"] == "O")]
+    while not (cur["chain"] == "C"):
+        nxt = min(left, key=lambda c: np.linalg.norm(P(c) - P(cur)))
+        left.remove(nxt)
+        route.append(("Fe-S", nxt))
+        cur = nxt
+    n2 = P(cur)
+    out = [{"label": lab, "xyz": c["xyz"]} for lab, c in route]
+    out[-1]["label"] = "N2"
+    # Ubiquinone is reduced about 1-2 nm below N2, at the membrane surface.
+    out.append({"label": "Q (complex I)", "xyz": [round(float(n2[0]), 1), 12.0, round(float(n2[2]), 1)]})
+    cu = [c for c in cofactors if c["complex"] == "IV" and c["type"] == "CU"]
+    cua = np.mean([P(c) for c in cu if c["chain"] == "y"], axis=0)  # CuA, on COX2
+    cub = next(P(c) for c in cu if c["chain"] == "x")              # CuB, on COX1
+    hea = [P(c) for c in cofactors if c["type"] == "HEA"]
+    a3 = min(hea, key=lambda h: np.linalg.norm(h - cub))
+    a = max(hea, key=lambda h: np.linalg.norm(h - cub))
+    # Complex III: the c1 heme nearer to complex IV, its b_L heme (Qo site) and the Rieske cluster between.
+    c1 = min((c for c in cofactors if c["type"] == "HEC"), key=lambda c: np.linalg.norm(P(c) - cua))
+    hem = [c for c in cofactors if c["type"] == "HEM"]
+    bl = min((h for h in hem if P(h)[1] < 0), key=lambda h: np.linalg.norm(P(h) - P(c1)))
+    rieske = min((c for c in cofactors if c["type"] == "FES" and c["complex"] == "III"), key=lambda c: np.linalg.norm(P(c) - P(c1)))
+    qo = P(bl) + np.array([0, -4.0, 0])
+    r = lambda v: [round(float(x), 1) for x in v]
+    out += [
+        {"label": "Q (Qo, complex III)", "xyz": r(qo)},
+        {"label": "Rieske Fe-S", "xyz": rieske["xyz"]},
+        {"label": "heme c1", "xyz": c1["xyz"]},
+        {"label": "cyt c", "xyz": r((P(c1) + cua) / 2 + np.array([0, -25.0, 0]))},
+        {"label": "CuA", "xyz": r(cua)},
+        {"label": "heme a", "xyz": r(a)},
+        {"label": "heme a3-CuB", "xyz": r((a3 + cub) / 2)},
+    ]
+    xz = lambda pts: r(np.mean(pts, axis=0)[[0, 2]])
+    sites = {
+        # Complex I: the E channel (ND1, ND3, ND4L, ND6) and the three antiporter-like subunits ND2, ND4, ND5.
+        "I": [xz(np.concatenate([chain_ca[c] for c in "sjkm"])), xz(chain_ca["i"]), xz(chain_ca["r"]), xz(chain_ca["l"])],
+        # Complex III releases protons to the lumen at the Qo site.
+        "III": [r(qo[[0, 2]])],
+        # Complex IV: pumped through COX1; the "chemical" protons go to the binuclear centre from the matrix.
+        "IV": [xz(chain_ca["x"])],
+    }
+    return out, sites
+
+
 def main() -> None:
     atoms, het = parse(fetch())
     ca = [(c, ent, resi, p) for c, ent, resi, p, is_ca in atoms if is_ca]
@@ -159,6 +215,7 @@ def main() -> None:
 
     allp = tf(np.array([p for _, _, _, p, _ in atoms]))
     mem_y = tf(mem)[:, 1]
+    path, sites = electron_path(cofactors, {c: tf(np.array([p for cc, _, _, p in ca if cc == c])) for c in chain_complex})
     meta = {
         "pdbId": PDB_ID,
         "source": "Guo et al. 2017, Cell 170:1247, doi:10.1016/j.cell.2017.07.050",
@@ -169,6 +226,8 @@ def main() -> None:
         "bounds": {"min": [round(float(v), 1) for v in allp.min(axis=0)], "max": [round(float(v), 1) for v in allp.max(axis=0)]},
         "parts": parts,
         "cofactors": cofactors,
+        "electronPath": path,
+        "protonSites": sites,
     }
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "respirasome.bin").write_bytes(bytes(buf))
