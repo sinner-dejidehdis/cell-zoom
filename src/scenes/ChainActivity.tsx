@@ -18,6 +18,7 @@ import { getData } from '../engine/data';
 import { getSim } from '../engine/store';
 import { VGK_MAX } from '../sim/betaCell';
 import { sim } from '../sim/client';
+import { contactSites } from './Contacts';
 import type { Transporters } from './MembraneProteins';
 import type { Placement } from './Respirasomes';
 
@@ -28,6 +29,10 @@ const COLOR = { e: new THREE.Color('#fff35c'), h: new THREE.Color('#ff4d6d'), at
 const RADIUS = { e: 8, h: 7, atp: 9, adp: 9, ca: 7 }; // angstrom, illustrative
 /** Ca2+ ions per uniporter per second on screen at 0.5 uM submembrane Ca2+ in the model (illustrative). */
 const CA_PER_MCU = 1.5;
+/** Ca2+ handed from the ER to the mitochondrion at the contact, per second on screen (illustrative: the
+ * beta-cell model has no ER Ca2+ release, so this does not follow the model). */
+const ER_CA_RATE = 1.5;
+const IDENTITY = new THREE.Matrix4();
 
 interface Particle {
   keys: Float32Array; // x, y, z, t (t relative to start, s) per key, in mitochondrion units
@@ -80,7 +85,9 @@ export function ChainActivity({ placements, atpMatrices, transporters, active }:
     atpMade: atpMatrices.map(() => 0),
     ca: 0,
     caLevel: 0,
+    erCa: 0,
   });
+  const contacts = useMemo(() => contactSites(60), []);
 
   // Electron route timing (seconds after the cycle starts) for each key of R.electronPath.
   const route = useMemo(() => {
@@ -175,6 +182,16 @@ export function ChainActivity({ placements, atpMatrices, transporters, active }:
       s.ca -= 1;
       if (transporters.vdac.length) through('ca', pick(transporters.vdac), -60, 50, 0);
       if (transporters.mcu.length) through('ca', pick(transporters.mcu), -110, 90, 1.2); // MCU: +y is the matrix
+    }
+
+    // Ca2+ from the ER lumen across the ~10 nm gap, through the outer membrane (VDAC) and the uniporter.
+    s.erCa += ER_CA_RATE * dt;
+    while (s.erCa >= 1) {
+      s.erCa -= 1;
+      const c = contacts[Math.floor(Math.random() * contacts.length)];
+      const inward = new THREE.Vector3(0, c.ibm.y, c.ibm.z).normalize().multiplyScalar(-0.25);
+      const pts = [c.erCentre, c.er, c.omm, c.ibm, c.ibm.clone().add(inward)].map((v) => [v.x, v.y, v.z]);
+      spawn('ca', IDENTITY, pts, [0, 0.6, 1.1, 1.7, 2.6], s.t, 0.3);
     }
 
     // ATP synthases: on average they take back as many protons as the complexes pump (10 per electron pair).

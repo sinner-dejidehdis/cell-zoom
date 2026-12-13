@@ -7,6 +7,7 @@ import { getData } from '../engine/data';
 import { contextDetail } from '../engine/pocket';
 import { getSim } from '../engine/store';
 import { ChainActivity } from './ChainActivity';
+import { Contacts } from './Contacts';
 import { MembraneProteins, placeTransporters } from './MembraneProteins';
 import { FOOTPRINT, Respirasomes, placeRespirasomes } from './Respirasomes';
 import type { SceneProps } from './types';
@@ -120,6 +121,7 @@ export function MitochondrionScene({ role, hidden, hover }: SceneProps) {
       <primitive object={model} />
       <Respirasomes placements={respirasomes} isParent={role === 'parent'} />
       <MembraneProteins transporters={transporters} isParent={role === 'parent'} />
+      <Contacts isParent={role === 'parent'} />
       <ChainActivity placements={respirasomes} atpMatrices={atpMatrices} transporters={transporters} active={role === 'current'} />
       <instancedMesh ref={ref} args={[geometry, undefined, anchors.length]} userData={{ anchorLevel: 'mitochondrion' }}>
         <meshStandardMaterial emissive="#ffffff" emissiveIntensity={0.25} roughness={0.4} />
