@@ -17,6 +17,18 @@ export const LATTICE_ROT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0
  * so the cut face and the proteins standing out of the membrane are both in view. */
 export const GRANULE_VIEW_DIR = new THREE.Vector3(0.5, 0.3, 0.8).normalize();
 
+/**
+ * Gap between a docked granule's membrane and the plasma membrane, nm: room for Munc18 holding syntaxin and
+ * VAMP2 (the template complex, PDB 7UDB) between the two membranes. Illustrative: no measured value for
+ * human beta cells was found. Set by tools/pdb/build_snare.py from the structures.
+ */
+export function dockGapNm(): number {
+  return getData().snare.gap.docked / 10;
+}
+
+/** Radius (nm, around the contact point) inside which the fusion-site level draws the membranes itself. */
+export const CONTACT_RADIUS_NM = 40;
+
 export interface GranuleGeometry {
   /** Outer radius of the membrane, nm. */
   radius: number;

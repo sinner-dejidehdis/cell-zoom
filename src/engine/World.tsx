@@ -10,6 +10,7 @@ import { CellScene } from '../scenes/CellScene';
 import { GranuleScene } from '../scenes/GranuleScene';
 import { InsulinHexamerScene } from '../scenes/InsulinHexamerScene';
 import { MitochondrionScene } from '../scenes/MitochondrionScene';
+import { SnareScene } from '../scenes/SnareScene';
 import type { Role, SceneProps } from '../scenes/types';
 import { applySwitch } from './Controller';
 import { useWorld } from './world';
@@ -21,6 +22,7 @@ const SCENES: Record<LevelId, ComponentType<SceneProps>> = {
   'catalytic-site': CatalyticSiteScene,
   granule: GranuleScene,
   'insulin-hexamer': InsulinHexamerScene,
+  'snare-complex': SnareScene,
 };
 
 const IDENTITY = new THREE.Matrix4();

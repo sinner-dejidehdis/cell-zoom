@@ -180,12 +180,15 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(-
 .steps li { border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, 0.03); }
 .steps li.open { border-color: rgba(127, 200, 255, 0.6); background: rgba(127, 200, 255, 0.08); }
 .steps button {
-  display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; background: none; border: none;
+  display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 3px; align-items: baseline;
+  width: 100%; text-align: left; background: none; border: none;
   color: var(--text); font: inherit; padding: 6px 10px; cursor: pointer;
 }
 .steps .step-n { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
-.steps .step-title { flex: 1; }
-.steps .basis { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+.steps .basis {
+  grid-column: 2; justify-self: start; font-size: 11px; line-height: 1.5; color: var(--muted);
+  border: 1px solid var(--line); border-radius: 4px; padding: 0 5px;
+}
 .steps .basis.measured { color: #9fe3b0; border-color: rgba(159, 227, 176, 0.5); }
 .steps li p { padding: 0 10px 8px 28px; font-size: 13.5px; }
 .rung.other { opacity: 0.55; }

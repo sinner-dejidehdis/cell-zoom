@@ -2,6 +2,7 @@ import { Canvas } from '@react-three/fiber';
 import { useEffect, useState } from 'react';
 import { LEVELS, ORDER, pathTo, type LevelId } from './content/levels';
 import { Controller, flyTo, ladderFraction, view } from './engine/Controller';
+import { dockGranules } from './engine/anchors';
 import { loadAll } from './engine/data';
 import { InfoPanel } from './engine/InfoPanel';
 import { hrefFor, parseHash, replaceHash } from './engine/route';
@@ -17,6 +18,7 @@ export default function App({ tabs }: { tabs?: React.ReactNode }) {
   useEffect(() => {
     loadAll((done, total) => setProgress({ done, total }))
       .then(() => {
+        dockGranules();
         initWorld(parseHash(window.location.hash));
         setProgress(null);
       })
@@ -42,6 +44,9 @@ function Viewer({ tabs }: { tabs?: React.ReactNode }) {
   const text = levelText(def.textKey);
   const crumbs = pathTo(level);
   const sim = useSim();
+  // Scenes mount once the canvas has attached its pointer events. Before that, drei's Html labels pick a
+  // different parent element, move when the events attach, and the move can leave one label empty.
+  const [eventsReady, setEventsReady] = useState(false);
 
   useEffect(() => replaceHash(level), [level]);
   useEffect(() => {
@@ -62,12 +67,12 @@ function Viewer({ tabs }: { tabs?: React.ReactNode }) {
   return (
     <div className="app">
       <div className="stage">
-        <Canvas camera={{ fov: 40 }} dpr={[1, 2]} gl={{ logarithmicDepthBuffer: true, antialias: true }}>
+        <Canvas camera={{ fov: 40 }} dpr={[1, 2]} gl={{ logarithmicDepthBuffer: true, antialias: true }} onCreated={() => setEventsReady(true)}>
           <color attach="background" args={['#0d1420']} />
           <ambientLight intensity={0.55} />
           <directionalLight position={[5, 8, 6]} intensity={1.6} />
           <directionalLight position={[-6, -3, -4]} intensity={0.45} color="#9ec5ff" />
-          <World />
+          {eventsReady && <World />}
           <Controller />
         </Canvas>
       </div>

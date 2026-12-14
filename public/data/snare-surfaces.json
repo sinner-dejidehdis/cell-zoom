@@ -1,0 +1,83 @@
+{
+ "units": "angstrom",
+ "proteins": [
+  {
+   "name": "Munc18",
+   "pdbId": "7UDB",
+   "parts": [
+    {
+     "name": "Munc18",
+     "atoms": 4424,
+     "vertexOffset": 0,
+     "vertexCount": 3926,
+     "indexOffset": 47112,
+     "indexCount": 23568
+    }
+   ],
+   "bounds": {
+    "min": [
+     9.8,
+     1.0,
+     -75.4
+    ],
+    "max": [
+     92.0,
+     79.3,
+     -8.1
+    ]
+   }
+  },
+  {
+   "name": "Syt1-C2B",
+   "pdbId": "5W5C",
+   "parts": [
+    {
+     "name": "Syt1-C2B",
+     "atoms": 1179,
+     "vertexOffset": 141384,
+     "vertexCount": 1120,
+     "indexOffset": 154824,
+     "indexCount": 6708
+    }
+   ],
+   "bounds": {
+    "min": [
+     71.3,
+     1.4,
+     -33.2
+    ],
+    "max": [
+     119.1,
+     31.6,
+     6.7
+    ]
+   }
+  },
+  {
+   "name": "Syt1-C2B-primary",
+   "pdbId": "5W5C",
+   "parts": [
+    {
+     "name": "Syt1-C2B-primary",
+     "atoms": 1179,
+     "vertexOffset": 181656,
+     "vertexCount": 1136,
+     "indexOffset": 195288,
+     "indexCount": 6804
+    }
+   ],
+   "bounds": {
+    "min": [
+     56.0,
+     1.0,
+     -82.4
+    ],
+    "max": [
+     107.4,
+     35.5,
+     -49.3
+    ]
+   }
+  }
+ ]
+}

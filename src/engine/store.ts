@@ -12,15 +12,21 @@ export interface SimState {
   cutaway: boolean;
   /** Organelles and particles move (real time). */
   motion: boolean;
-  /** Which mechanism step the insulin hexamer level shows (index into its steps). */
-  hexStep: number;
-  /** When hexStep last changed (performance.now()), so the scene can animate the change. */
-  hexStepAt: number;
-  /** The step shown before the last change. */
-  hexStepFrom: number;
+  /**
+   * Which mechanism step each level with steps shows (index into its steps), when that last changed
+   * (performance.now(), so the scene can animate the change), and the step shown before.
+   */
+  steps: Record<string, StepState>;
 }
 
-let state: SimState = { playing: true, showInhibitor: false, panelOpen: true, sparseGranules: false, cutaway: true, motion: true, hexStep: 2, hexStepAt: 0, hexStepFrom: 2 };
+export interface StepState {
+  i: number;
+  at: number;
+  from: number;
+}
+
+let state: SimState = { playing: true, showInhibitor: false, panelOpen: true, sparseGranules: false, cutaway: true, motion: true,
+  steps: { 'insulin-hexamer': { i: 2, at: 0, from: 2 }, 'snare-complex': { i: 0, at: 0, from: 0 } } };
 const listeners = new Set<() => void>();
 
 export function getSim(): SimState {
@@ -30,6 +36,16 @@ export function getSim(): SimState {
 export function setSim(patch: Partial<SimState>): void {
   state = { ...state, ...patch };
   listeners.forEach((l) => l());
+}
+
+export function stepOf(level: string): StepState {
+  return state.steps[level] ?? { i: 0, at: 0, from: 0 };
+}
+
+/** Show step i (choosing the step on show again replays it). */
+export function setStep(level: string, i: number): void {
+  const cur = stepOf(level);
+  setSim({ steps: { ...state.steps, [level]: { i, from: cur.i, at: performance.now() } } });
 }
 
 export function useSim(): SimState {

@@ -91,12 +91,15 @@ class Movers {
   readonly dir: Float32Array;
   readonly runLeft: Float32Array;
   readonly gone: Uint8Array;
-  constructor(readonly bodies: Placed[], shared?: { offset: Float32Array; gone: Uint8Array }) {
+  /** Bodies that hold still (docked granules: in TIRF, docked granules are immobile at the membrane). */
+  readonly still: Uint8Array;
+  constructor(readonly bodies: Placed[], shared?: { offset: Float32Array; gone: Uint8Array; docked?: Uint8Array }) {
     this.n = bodies.length;
     this.offset = shared?.offset ?? new Float32Array(this.n * 3);
     this.dir = new Float32Array(this.n * 3);
     this.runLeft = new Float32Array(this.n);
     this.gone = shared?.gone ?? new Uint8Array(this.n);
+    this.still = shared?.docked ?? new Uint8Array(this.n);
   }
   /** `frozen`: a body that holds still (the granule being zoomed into), or -1. */
   step(dt: number, count: number, glucose: number, meshes: THREE.InstancedMesh[], frozen = -1) {
@@ -112,7 +115,7 @@ class Movers {
       if (this.gone[i]) continue;
       const b = this.bodies[i];
       const j = i * 3;
-      if (i === frozen) {
+      if (i === frozen || this.still[i]) {
         for (const mesh of meshes) {
           const a = mesh.instanceMatrix.array as Float32Array;
           a[i * 16 + 12] = b.p.x + o[j];
@@ -162,12 +165,16 @@ const MITO_HOME = CELL_LAYOUT.mitos.map((m) => ({
 const MITO_SHIFT = 0.05; // um
 const MITO_TURN = THREE.MathUtils.degToRad(4);
 
-/** Granules in order of release: nearest the membrane first. The first ones form the releasable pool. */
-const RELEASE_ORDER = (() => {
-  const idx = CELL_LAYOUT.granules.map((g, i) => ({ i, d: membraneDistance(g.p).d - g.s / 2 }));
-  idx.sort((a, b) => a.d - b.d);
-  return idx.map((x) => x.i);
-})();
+/** Granules in order of release: docked ones first, then nearest the membrane. Computed after docking. */
+let releaseOrder: number[] | null = null;
+function RELEASE_ORDER(): number[] {
+  if (!releaseOrder) {
+    const idx = CELL_LAYOUT.granules.map((g, i) => ({ i, d: membraneDistance(g.p).d - g.s / 2 - (GRANULES.docked[i] ? 100 : 0) }));
+    idx.sort((a, b) => a.d - b.d);
+    releaseOrder = idx.map((x) => x.i);
+  }
+  return releaseOrder;
+}
 
 export function CellScene({ role, hidden, hover }: SceneProps) {
   const membraneMats = useMemo<THREE.MeshStandardMaterial[]>(() => [], []);
@@ -335,11 +342,11 @@ export function CellScene({ role, hidden, hover }: SceneProps) {
     let start = whole - fusion.releasedSeen;
     fusion.releasedSeen = whole;
     const keep = frozenGranule();
-    for (; start > 0 && fusion.next < RELEASE_ORDER.length; start--) {
-      let i = RELEASE_ORDER[fusion.next++];
+    for (; start > 0 && fusion.next < RELEASE_ORDER().length; start--) {
+      let i = RELEASE_ORDER()[fusion.next++];
       if (i === keep) {
-        if (fusion.next >= RELEASE_ORDER.length) break;
-        i = RELEASE_ORDER[fusion.next++]; // the granule being looked at is not released
+        if (fusion.next >= RELEASE_ORDER().length) break;
+        i = RELEASE_ORDER()[fusion.next++]; // the granule being looked at is not released
       }
       const g = CELL_LAYOUT.granules[i];
       granuleMoves.gone[i] = 1; // the release animation owns it from here

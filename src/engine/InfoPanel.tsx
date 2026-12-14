@@ -1,14 +1,14 @@
 import { LEVELS, type LevelId } from '../content/levels';
 import { levelText, ui, type LevelText } from '../i18n';
-import { getSim, setSim, useSim } from './store';
+import { setSim, setStep, useSim } from './store';
 
 export function InfoPanel({ level }: { level: LevelId }) {
   const open = useSim().panelOpen;
-  return <TextPanel t={levelText(LEVELS[level].textKey)} open={open} setOpen={(v) => setSim({ panelOpen: v })} />;
+  return <TextPanel t={levelText(LEVELS[level].textKey)} level={level} open={open} setOpen={(v) => setSim({ panelOpen: v })} />;
 }
 
 /** The right-hand text panel: what it is, what it does, rules, simplifications, sources. */
-export function TextPanel({ t, open, setOpen }: { t: LevelText; open: boolean; setOpen: (v: boolean) => void }) {
+export function TextPanel({ t, level, open, setOpen }: { t: LevelText; level?: string; open: boolean; setOpen: (v: boolean) => void }) {
   return (
     <aside className={open ? 'panel' : 'panel closed'}>
       <button className="panel-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -17,7 +17,7 @@ export function TextPanel({ t, open, setOpen }: { t: LevelText; open: boolean; s
       {open && (
         <div className="panel-body">
           <h2>{t.name}</h2>
-          {t.steps && <Steps steps={t.steps} />}
+          {t.steps && level && <Steps steps={t.steps} level={level} />}
           <section>
             <h3>{ui.panel.what}</h3>
             <p>{t.what}</p>
@@ -59,12 +59,9 @@ export function TextPanel({ t, open, setOpen }: { t: LevelText; open: boolean; s
 }
 
 /** Mechanism steps: one is open at a time, and the 3D view shows that step. */
-function Steps({ steps }: { steps: NonNullable<LevelText['steps']> }) {
-  const current = useSim().hexStep;
-  const choose = (i: number) => {
-    const s = getSim();
-    if (i !== s.hexStep) setSim({ hexStep: i, hexStepFrom: s.hexStep, hexStepAt: performance.now() });
-  };
+function Steps({ steps, level }: { steps: NonNullable<LevelText['steps']>; level: string }) {
+  const current = useSim().steps[level]?.i ?? 0;
+  const choose = (i: number) => setStep(level, i);
   return (
     <section className="steps">
       <h3>机制分步</h3>

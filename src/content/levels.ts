@@ -2,7 +2,7 @@
 // Adding a level above the cell later (tissue, organ, body) means adding a record and a scene,
 // and changing `ROOT` – the engine does not need to know what a level is about.
 
-export type LevelId = 'cell' | 'mitochondrion' | 'atp-synthase' | 'catalytic-site' | 'granule' | 'insulin-hexamer';
+export type LevelId = 'cell' | 'mitochondrion' | 'atp-synthase' | 'catalytic-site' | 'granule' | 'insulin-hexamer' | 'snare-complex';
 
 export type SceneKind = LevelId;
 
@@ -67,10 +67,16 @@ export const LEVELS: Record<LevelId, Level> = {
     scene: 'insulin-hexamer', textKey: 'insulinHexamer', viewCenter: [0, 0, 0],
     zoom: { revealAt: 700, enterAt: 250, exit: 400, min: 12 },
   },
+  // Where a docked granule meets the plasma membrane (1 unit = 1 A); y is the membrane normal into the cell.
+  'snare-complex': {
+    id: 'snare-complex', parent: 'granule', sizeMeters: 2e-8, metersPerUnit: 1e-10, homeDistance: 330,
+    scene: 'snare-complex', textKey: 'snare', viewCenter: [25, 40, -45],
+    zoom: { revealAt: 1600, enterAt: 650, exit: 1000, min: 20 },
+  },
 };
 
 /** Every level; the order is the order of the scale ladder and of drawing. */
-export const ORDER: LevelId[] = ['cell', 'mitochondrion', 'atp-synthase', 'catalytic-site', 'granule', 'insulin-hexamer'];
+export const ORDER: LevelId[] = ['cell', 'mitochondrion', 'atp-synthase', 'catalytic-site', 'granule', 'insulin-hexamer', 'snare-complex'];
 
 /** The levels one step down (the cell has two: mitochondrion and granule). */
 export function childrenOf(id: LevelId): LevelId[] {

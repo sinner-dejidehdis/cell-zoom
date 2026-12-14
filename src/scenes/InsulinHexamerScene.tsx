@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { lookAt } from '../engine/Controller';
 import { getData, type HexamerData } from '../engine/data';
-import { getSim, useSim } from '../engine/store';
+import { stepOf, useSim } from '../engine/store';
 import type { SceneProps } from './types';
 
 /** Monomer colours: one hue per dimer, two shades within it. A chains are drawn lighter than B chains. */
@@ -170,7 +170,7 @@ export function InsulinHexamerScene({ role }: SceneProps) {
   const V = useMemo(() => views(H, P), [H, P]);
   const sim = useSim();
   const current = role === 'current';
-  const step = current ? sim.hexStep : -1;
+  const step = current ? (sim.steps['insulin-hexamer']?.i ?? 2) : -1;
   const view = current ? V[step] : PLAIN;
 
   const tubes = useMemo(
@@ -230,9 +230,9 @@ export function InsulinHexamerScene({ role }: SceneProps) {
   };
 
   useFrame(() => {
-    const s = getSim();
-    const t = (performance.now() - s.hexStepAt) / 1000;
-    const zinc = current ? layout(step, s.hexStepFrom, t, P, offsets) : (offsets.forEach((o) => o.set(0, 0, 0)), 1);
+    const s = stepOf('insulin-hexamer');
+    const t = (performance.now() - s.at) / 1000;
+    const zinc = current ? layout(step, s.from, t, P, offsets) : (offsets.forEach((o) => o.set(0, 0, 0)), 1);
     groupRefs.current.forEach((g, m) => g?.position.copy(offsets[m]));
     const m4 = new THREE.Matrix4();
     const a = new THREE.Vector3();

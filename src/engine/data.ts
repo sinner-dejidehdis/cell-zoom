@@ -169,6 +169,39 @@ async function loadSurfaces<T extends string>(path: string): Promise<Record<T, {
   return out;
 }
 
+/** One chain of a SNARE-site structure: residue numbers and C-alpha positions (site frame, angstrom). */
+export interface SnareChain {
+  resi: number[];
+  ca: number[];
+}
+
+export interface SnareAtom {
+  role: string;
+  resi: number;
+  resn: string;
+  name: string;
+  el: string;
+  xyz: [number, number, number];
+}
+
+export type SnareState = 'closed' | 'template' | 'bundle' | 'primed' | 'cis';
+
+/** The fusion site under a docked granule (tools/pdb/build_snare.py). */
+export interface SnareData {
+  membrane: number;
+  gap: { docked: number; zipped: number };
+  zero: Record<'vamp2' | 'stx' | 'sn1' | 'sn2', number>;
+  layers: { n: number; vamp2: number; stx: number; sn1: number; sn2: number; x: number }[];
+  states: Record<SnareState, { pdbId: string; chains: Record<string, SnareChain> }>;
+  /** Column-major 4x4: moves the template's Munc18 onto the closed complex's Munc18. */
+  munc18Closed: number[];
+  zeroLayer: { atoms: SnareAtom[]; bonds: [number, number][]; hbonds: { i: number; j: number; d: number }[] };
+  sytContacts: { atoms: SnareAtom[]; pairs: { i: number; j: number; d: number }[] };
+  sytCaAsp: { atoms: SnareAtom[]; bonds: [number, number][]; resi: number[] };
+}
+
+export type SnareSurface = 'Munc18' | 'Syt1-C2B' | 'Syt1-C2B-primary';
+
 export interface Data {
   cell: THREE.Group;
   /** Low-detail mitochondrion for the cell level: outer membrane, and inner membrane with cristae. */
@@ -181,6 +214,8 @@ export interface Data {
   membraneProteins: Record<MembraneProtein['name'], MembraneProtein>;
   hexamer: HexamerData;
   granuleProteins: Record<GranuleProtein['name'], GranuleProtein>;
+  snare: SnareData;
+  snareSurfaces: Record<SnareSurface, { parts: { name: string; geometry: THREE.BufferGeometry }[] }>;
 }
 
 let data: Data | null = null;
@@ -216,9 +251,9 @@ async function loadAtp(): Promise<Structure> {
 
 export async function loadAll(onProgress: (done: number, total: number) => void): Promise<Data> {
   let done = 0;
-  const total = 10;
+  const total = 12;
   const tick = <T,>(p: Promise<T>) => p.then((v) => (onProgress(++done, total), v));
-  const [cell, mito, sites, atp, site, lod, respirasome, membraneProteins, hexamer, granuleProteins] = await Promise.all([
+  const [cell, mito, sites, atp, site, lod, respirasome, membraneProteins, hexamer, granuleProteins, snare, snareSurfaces] = await Promise.all([
     tick(loadGltf('models/cell.glb')),
     tick(loadGltf('models/mitochondrion.glb')),
     tick(fetch(asset('models/mitochondrion-sites.json')).then((r) => r.json() as Promise<{ sites: MitoSite[] }>)),
@@ -229,12 +264,14 @@ export async function loadAll(onProgress: (done: number, total: number) => void)
     tick(loadMembraneProteins()),
     tick(fetch(asset('data/insulin-hexamer.json')).then((r) => r.json() as Promise<HexamerData>)),
     tick(loadSurfaces<GranuleProtein['name']>('data/granule-proteins')),
+    tick(fetch(asset('data/snare.json')).then((r) => r.json() as Promise<SnareData>)),
+    tick(loadSurfaces<SnareSurface>('data/snare-surfaces')),
   ]);
   const geometryOf = (name: string) => {
     const m = lod.getObjectByName(name) as THREE.Mesh | undefined;
     if (!m) throw new Error(`mitochondrion-lod.glb has no ${name}`);
     return m.geometry;
   };
-  data = { cell, mito, mitoSites: sites.sites, atp, site, respirasome, membraneProteins, hexamer, granuleProteins, mitoLod: { outer: geometryOf('Outer'), inner: geometryOf('Inner') } };
+  data = { cell, mito, mitoSites: sites.sites, atp, site, respirasome, membraneProteins, hexamer, granuleProteins, snare, snareSurfaces, mitoLod: { outer: geometryOf('Outer'), inner: geometryOf('Inner') } };
   return data;
 }
