@@ -23,7 +23,7 @@ export function initWorld(level: LevelId): void {
   const entries: WorldState['entries'] = {};
   for (const id of pathTo(level)) {
     const parent = LEVELS[id].parent;
-    if (parent) entries[id] = defaultAnchor(parent);
+    if (parent) entries[id] = defaultAnchor(parent, id, entries[parent]?.index);
   }
   state = { level, entries, focus: null, revealed: false, hover: -1 };
 }

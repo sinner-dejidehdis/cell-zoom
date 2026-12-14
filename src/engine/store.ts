@@ -12,9 +12,15 @@ export interface SimState {
   cutaway: boolean;
   /** Organelles and particles move (real time). */
   motion: boolean;
+  /** Which mechanism step the insulin hexamer level shows (index into its steps). */
+  hexStep: number;
+  /** When hexStep last changed (performance.now()), so the scene can animate the change. */
+  hexStepAt: number;
+  /** The step shown before the last change. */
+  hexStepFrom: number;
 }
 
-let state: SimState = { playing: true, showInhibitor: false, panelOpen: true, sparseGranules: false, cutaway: true, motion: true };
+let state: SimState = { playing: true, showInhibitor: false, panelOpen: true, sparseGranules: false, cutaway: true, motion: true, hexStep: 2, hexStepAt: 0, hexStepFrom: 2 };
 const listeners = new Set<() => void>();
 
 export function getSim(): SimState {

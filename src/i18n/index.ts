@@ -10,6 +10,8 @@ export type LevelText = {
   rules: string;
   simplified: string[];
   sources: { label: string; url: string }[];
+  /** Step-by-step mechanism, for levels that show one (the 3D view follows the chosen step). */
+  steps?: { title: string; basis: string; body: string }[];
 };
 
 const dict = zh;

@@ -2,7 +2,7 @@ import { useFrame } from '@react-three/fiber';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { CELL_PARAMS } from '../content/levels';
-import { ACTIN, CELL_LAYOUT, CUT, CUT_FACE, MITO_MODEL_SCALE, MITO_TO_CAPSULE, RIBOSOMES, freeSpace, membraneDistance, type Placed } from '../engine/anchors';
+import { ACTIN, CELL_LAYOUT, CUT, CUT_FACE, GRANULES, MITO_COUNT, MITO_MODEL_SCALE, MITO_TO_CAPSULE, RIBOSOMES, freeSpace, membraneDistance, type Placed } from '../engine/anchors';
 import { MOTION, cageDiffusion, roughGauss, runStartRate, tickMotion, withJitter, withWobble } from '../engine/motion';
 import { getWorld } from '../engine/world';
 import { sim as physio } from '../sim/client';
@@ -14,6 +14,8 @@ import { fixTransparency } from './util';
 
 const MITO_COLOR = new THREE.Color('#f08a4b');
 const MITO_HOVER = new THREE.Color('#ffe08a');
+const CORE_COLOR = new THREE.Color('#e9cf92');
+const CORE_HOVER = new THREE.Color('#fff7c2');
 const ZERO = new THREE.Vector3(0, 0, 0);
 
 function visibleAt(p: THREE.Vector3): boolean {
@@ -89,14 +91,15 @@ class Movers {
   readonly dir: Float32Array;
   readonly runLeft: Float32Array;
   readonly gone: Uint8Array;
-  constructor(readonly bodies: Placed[]) {
+  constructor(readonly bodies: Placed[], shared?: { offset: Float32Array; gone: Uint8Array }) {
     this.n = bodies.length;
-    this.offset = new Float32Array(this.n * 3);
+    this.offset = shared?.offset ?? new Float32Array(this.n * 3);
     this.dir = new Float32Array(this.n * 3);
     this.runLeft = new Float32Array(this.n);
-    this.gone = new Uint8Array(this.n);
+    this.gone = shared?.gone ?? new Uint8Array(this.n);
   }
-  step(dt: number, count: number, glucose: number, meshes: THREE.InstancedMesh[]) {
+  /** `frozen`: a body that holds still (the granule being zoomed into), or -1. */
+  step(dt: number, count: number, glucose: number, meshes: THREE.InstancedMesh[], frozen = -1) {
     const { cageTau, runSpeed, runSeconds } = MOTION;
     // Ornstein-Uhlenbeck jitter: free diffusion with coefficient D over times shorter than cageTau.
     const cageSd = Math.sqrt(cageDiffusion(glucose) * cageTau);
@@ -109,6 +112,15 @@ class Movers {
       if (this.gone[i]) continue;
       const b = this.bodies[i];
       const j = i * 3;
+      if (i === frozen) {
+        for (const mesh of meshes) {
+          const a = mesh.instanceMatrix.array as Float32Array;
+          a[i * 16 + 12] = b.p.x + o[j];
+          a[i * 16 + 13] = b.p.y + o[j + 1];
+          a[i * 16 + 14] = b.p.z + o[j + 2];
+        }
+        continue;
+      }
       o[j] = o[j] * decay + kick * roughGauss();
       o[j + 1] = o[j + 1] * decay + kick * roughGauss();
       o[j + 2] = o[j + 2] * decay + kick * roughGauss();
@@ -199,7 +211,7 @@ export function CellScene({ role, hidden, hover }: SceneProps) {
       mitoOuter: cut(new THREE.MeshStandardMaterial({ roughness: 0.5 })),
       mitoInner: cut(new THREE.MeshStandardMaterial({ color: '#c8503e', roughness: 0.55 })),
       // A granule is a crystalline insulin core inside its limiting membrane (translucent shell).
-      core: cut(new THREE.MeshStandardMaterial({ color: '#e9cf92', roughness: 0.45 })),
+      core: cut(new THREE.MeshStandardMaterial({ roughness: 0.45 })), // colour per instance (hover)
       shell: cut(new THREE.MeshStandardMaterial({ color: '#f7f1e3', roughness: 0.3, transparent: true, opacity: 0.4, depthWrite: false })),
       lysosome: cut(new THREE.MeshStandardMaterial({ color: '#9b3b46', roughness: 0.6 })),
       // Free ribosomes jitter by ~20 nm; actin filaments flex (illustrative).
@@ -235,10 +247,19 @@ export function CellScene({ role, hidden, hover }: SceneProps) {
   // Granule release, driven by the model: each whole granule the model releases is taken from the
   // releasable pool (nearest the membrane), moved onto the membrane, and fades out as it fuses.
   const fusion = useMemo(() => ({ next: 0, releasedSeen: 0, lastT: -1, active: [] as { i: number; start: number; from: THREE.Vector3; to: THREE.Vector3 }[] }), []);
-  const granuleMoves = useMemo(() => new Movers(CELL_LAYOUT.granules), []);
+  const granuleMoves = useMemo(() => new Movers(CELL_LAYOUT.granules, GRANULES), []);
   const lysoMoves = useMemo(() => new Movers(CELL_LAYOUT.lysosomes), []);
   const hiddenRef = useRef(hidden);
   hiddenRef.current = hidden;
+  /** The granule being zoomed into or drawn in detail (holds still and is not released), or -1. */
+  const frozenGranule = () => {
+    const w = getWorld();
+    const h = hiddenRef.current;
+    if (h != null && h >= MITO_COUNT) return h - MITO_COUNT;
+    if (w.level === 'cell' && w.focus && w.focus.index >= MITO_COUNT) return w.focus.index - MITO_COUNT;
+    return -1;
+  };
+  GRANULES.count = granuleCount;
 
   // Movement (real time). Runs before the release animation below, which then owns the fusing granules.
   useFrame((_, delta) => {
@@ -247,12 +268,12 @@ export function CellScene({ role, hidden, hover }: SceneProps) {
     tickMotion(dt);
     const glucose = physio.latest?.glucose ?? 5;
     const count = getSim().sparseGranules ? Math.floor(CELL_LAYOUT.granules.length / 10) : CELL_LAYOUT.granules.length;
-    granuleMoves.step(dt, count, glucose, [granuleRef.current!, shellRef.current!]);
+    const w = getWorld();
+    granuleMoves.step(dt, count, glucose, [granuleRef.current!, shellRef.current!], frozenGranule());
     lysoMoves.step(dt, CELL_LAYOUT.lysosomes.length, glucose, [lysoRef.current!]);
 
     // Mitochondria. The one being zoomed into (or drawn in detail) holds still, so it stays where its
     // detailed model is placed; its own clock stops too, so it does not jump when released.
-    const w = getWorld();
     const frozen = new Set<number>();
     if (hiddenRef.current != null) frozen.add(hiddenRef.current);
     if (w.level === 'cell' && w.focus) frozen.add(w.focus.index);
@@ -298,8 +319,9 @@ export function CellScene({ role, hidden, hover }: SceneProps) {
     const v = new THREE.Vector3();
     if (snap.t < fusion.lastT) {
       // The model was reset: put every granule back.
+      const h = frozenGranule();
       CELL_LAYOUT.granules.forEach(({ p, q, s }, i) => {
-        m.compose(p, q, v.setScalar(s));
+        m.compose(p, q, v.setScalar(i === h && hiddenRef.current != null ? 0 : s));
         core.setMatrixAt(i, m);
         shell.setMatrixAt(i, m);
       });
@@ -312,8 +334,13 @@ export function CellScene({ role, hidden, hover }: SceneProps) {
     const whole = Math.floor(snap.released);
     let start = whole - fusion.releasedSeen;
     fusion.releasedSeen = whole;
+    const keep = frozenGranule();
     for (; start > 0 && fusion.next < RELEASE_ORDER.length; start--) {
-      const i = RELEASE_ORDER[fusion.next++];
+      let i = RELEASE_ORDER[fusion.next++];
+      if (i === keep) {
+        if (fusion.next >= RELEASE_ORDER.length) break;
+        i = RELEASE_ORDER[fusion.next++]; // the granule being looked at is not released
+      }
       const g = CELL_LAYOUT.granules[i];
       granuleMoves.gone[i] = 1; // the release animation owns it from here
       if (fusion.active.length >= MAX_FUSING) {
@@ -393,12 +420,46 @@ export function CellScene({ role, hidden, hover }: SceneProps) {
     }
   }, []);
 
+  // Granule under the pointer.
+  const lastHover = useRef(-1);
+  useLayoutEffect(() => {
+    const mesh = granuleRef.current!;
+    if (!mesh.instanceColor) CELL_LAYOUT.granules.forEach((_, i) => mesh.setColorAt(i, CORE_COLOR));
+    if (lastHover.current >= 0) mesh.setColorAt(lastHover.current, CORE_COLOR);
+    const g = role === 'current' && hover >= MITO_COUNT ? hover - MITO_COUNT : -1;
+    if (g >= 0) mesh.setColorAt(g, CORE_HOVER);
+    lastHover.current = g;
+    mesh.instanceColor!.needsUpdate = true;
+  }, [hover, role]);
+
+  // The granule drawn in detail is left out here (its detailed version is drawn in its place).
+  const lastHidden = useRef(-1);
+  useLayoutEffect(() => {
+    const m = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    const put = (i: number, scale: number) => {
+      const g = CELL_LAYOUT.granules[i];
+      const o = GRANULES.offset;
+      v.set(g.p.x + o[i * 3], g.p.y + o[i * 3 + 1], g.p.z + o[i * 3 + 2]);
+      m.compose(v, g.q, new THREE.Vector3().setScalar(scale));
+      granuleRef.current!.setMatrixAt(i, m);
+      shellRef.current!.setMatrixAt(i, m);
+    };
+    if (lastHidden.current >= 0 && !GRANULES.gone[lastHidden.current]) put(lastHidden.current, CELL_LAYOUT.granules[lastHidden.current].s);
+    const h = hidden != null && hidden >= MITO_COUNT ? hidden - MITO_COUNT : -1;
+    if (h >= 0) put(h, 0);
+    lastHidden.current = h;
+    granuleRef.current!.instanceMatrix.needsUpdate = true;
+    shellRef.current!.instanceMatrix.needsUpdate = true;
+  }, [hidden]);
+
+
   return (
     <group ref={groupRef}>
       <primitive object={model} />
       <instancedMesh ref={mitoRef} args={[lod.outer, mats.mitoOuter, CELL_LAYOUT.mitos.length]} userData={{ anchorLevel: 'cell' }} raycast={clippedRaycast} />
       <instancedMesh ref={mitoInnerRef} args={[lod.inner, mats.mitoInner, CELL_LAYOUT.mitos.length]} raycast={noRaycast} />
-      <instancedMesh ref={granuleRef} args={[undefined, mats.core, CELL_LAYOUT.granules.length]} count={granuleCount} raycast={clippedRaycast}>
+      <instancedMesh ref={granuleRef} args={[undefined, mats.core, CELL_LAYOUT.granules.length]} count={granuleCount} raycast={clippedRaycast} userData={{ anchorLevel: 'cell', anchorOffset: MITO_COUNT }}>
         <icosahedronGeometry args={[CELL_PARAMS.granuleCore / 2, 2]} />
       </instancedMesh>
       <instancedMesh ref={shellRef} args={[undefined, mats.shell, CELL_LAYOUT.granules.length]} count={granuleCount} raycast={noRaycast}>

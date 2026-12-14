@@ -161,6 +161,7 @@ function Viewer({ tabs }: { tabs?: React.ReactNode }) {
 
 /** Every level on one logarithmic ruler, with a marker for how wide the current view is. */
 function Ladder({ level }: { level: LevelId }) {
+  const path = pathTo(level);
   return (
     <div className="ladder" aria-label={ui.ladder}>
       <div className="ladder-rail" />
@@ -169,7 +170,7 @@ function Ladder({ level }: { level: LevelId }) {
         return (
           <button
             key={id}
-            className={id === level ? 'rung current' : 'rung'}
+            className={id === level ? 'rung current' : path.includes(id) || pathTo(id).includes(level) ? 'rung' : 'rung other'}
             style={{ top: `${ladderFraction(L.sizeMeters) * 100}%` }}
             onClick={() => flyTo(id)}
           >

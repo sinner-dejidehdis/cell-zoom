@@ -11,4 +11,6 @@ export interface SceneProps {
   hidden: number | null;
   /** Child instance under the pointer (only meaningful for the current level). */
   hover: number;
+  /** Which instance of its parent this level shows (e.g. which granule), when it matters. */
+  instance: number | null;
 }

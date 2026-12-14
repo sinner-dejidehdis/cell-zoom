@@ -1,6 +1,6 @@
 import { LEVELS, type LevelId } from '../content/levels';
 import { levelText, ui, type LevelText } from '../i18n';
-import { setSim, useSim } from './store';
+import { getSim, setSim, useSim } from './store';
 
 export function InfoPanel({ level }: { level: LevelId }) {
   const open = useSim().panelOpen;
@@ -17,6 +17,7 @@ export function TextPanel({ t, open, setOpen }: { t: LevelText; open: boolean; s
       {open && (
         <div className="panel-body">
           <h2>{t.name}</h2>
+          {t.steps && <Steps steps={t.steps} />}
           <section>
             <h3>{ui.panel.what}</h3>
             <p>{t.what}</p>
@@ -54,5 +55,31 @@ export function TextPanel({ t, open, setOpen }: { t: LevelText; open: boolean; s
         </div>
       )}
     </aside>
+  );
+}
+
+/** Mechanism steps: one is open at a time, and the 3D view shows that step. */
+function Steps({ steps }: { steps: NonNullable<LevelText['steps']> }) {
+  const current = useSim().hexStep;
+  const choose = (i: number) => {
+    const s = getSim();
+    if (i !== s.hexStep) setSim({ hexStep: i, hexStepFrom: s.hexStep, hexStepAt: performance.now() });
+  };
+  return (
+    <section className="steps">
+      <h3>机制分步</h3>
+      <ol>
+        {steps.map((s, i) => (
+          <li key={s.title} className={i === current ? 'open' : ''}>
+            <button onClick={() => choose(i)} aria-expanded={i === current}>
+              <span className="step-n">{i + 1}</span>
+              <span className="step-title">{s.title}</span>
+              <span className={s.basis.startsWith('实测') ? 'basis measured' : 'basis'}>{s.basis}</span>
+            </button>
+            {i === current && <p>{s.body}</p>}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }

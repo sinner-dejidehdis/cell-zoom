@@ -2,9 +2,9 @@
 // Adding a level above the cell later (tissue, organ, body) means adding a record and a scene,
 // and changing `ROOT` – the engine does not need to know what a level is about.
 
-export type LevelId = 'cell' | 'mitochondrion' | 'atp-synthase' | 'catalytic-site';
+export type LevelId = 'cell' | 'mitochondrion' | 'atp-synthase' | 'catalytic-site' | 'granule' | 'insulin-hexamer';
 
-export type SceneKind = 'cell' | 'mitochondrion' | 'atp-synthase' | 'catalytic-site';
+export type SceneKind = LevelId;
 
 export interface Level {
   id: LevelId;
@@ -26,7 +26,8 @@ export interface Level {
    *   detail inside its parent; enterAt: closer than this, the camera switches into this level's frame;
    * exit: farther than this, the camera switches out to the parent (must exceed enterAt, so the switch
    *   does not flicker back and forth);
-   * focusRadius: how close the orbit target must be to one of this level's children to focus it;
+   * focusRadius: how close the orbit target must be to one of this level's children to focus it (the cell
+   *   gives each kind of child its own radius instead, see anchorRadius);
    * min: closest allowed distance when no child is in focus; max: farthest allowed distance at the root.
    */
   zoom: { revealAt?: number; enterAt?: number; exit?: number; focusRadius?: number; min: number; max?: number };
@@ -55,13 +56,25 @@ export const LEVELS: Record<LevelId, Level> = {
     scene: 'catalytic-site', textKey: 'catalyticSite', viewCenter: [0, 0, 0],
     zoom: { revealAt: 90, enterAt: 45, exit: 75, min: 6 },
   },
+  // Second branch from the cell: one insulin granule (1 unit = 1 nm), then one insulin hexamer (1 unit = 1 A).
+  granule: {
+    id: 'granule', parent: 'cell', sizeMeters: 3.1e-7, metersPerUnit: 1e-9, homeDistance: 560,
+    scene: 'granule', textKey: 'granule', viewCenter: [0, 0, 0],
+    zoom: { revealAt: 2500, enterAt: 900, exit: 1400, focusRadius: 4, min: 20 },
+  },
+  'insulin-hexamer': {
+    id: 'insulin-hexamer', parent: 'granule', sizeMeters: 5e-9, metersPerUnit: 1e-10, homeDistance: 140,
+    scene: 'insulin-hexamer', textKey: 'insulinHexamer', viewCenter: [0, 0, 0],
+    zoom: { revealAt: 700, enterAt: 250, exit: 400, min: 12 },
+  },
 };
 
-export const ORDER: LevelId[] = ['cell', 'mitochondrion', 'atp-synthase', 'catalytic-site'];
+/** Every level; the order is the order of the scale ladder and of drawing. */
+export const ORDER: LevelId[] = ['cell', 'mitochondrion', 'atp-synthase', 'catalytic-site', 'granule', 'insulin-hexamer'];
 
-/** The level one step down, if this prototype has modelled one. */
-export function childOf(id: LevelId): LevelId | null {
-  return ORDER.find((c) => LEVELS[c].parent === id) ?? null;
+/** The levels one step down (the cell has two: mitochondrion and granule). */
+export function childrenOf(id: LevelId): LevelId[] {
+  return ORDER.filter((c) => LEVELS[c].parent === id);
 }
 
 /** Ids from the root down to `id`, e.g. ['cell', 'mitochondrion']. */

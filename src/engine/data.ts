@@ -123,6 +123,52 @@ async function loadMembraneProteins(): Promise<Record<MembraneProtein['name'], M
   return out;
 }
 
+/** Insulin hexamer, PDB 1MSO (T6 human insulin, two Zn2+), every heavy atom; angstrom, 3-fold axis along z. */
+export interface HexamerData {
+  pdbId: string;
+  atoms: { el: string[]; name: string[]; resn: string[]; resi: number[]; ab: string; mono: number[]; pos: number[] };
+  bonds: [number, number][];
+  disulfides: [number, number][];
+  zinc: { xyz: [number, number, number]; his: { atom: number; d: number }[]; waters: { xyz: [number, number, number]; d: number }[] }[];
+  lattice: { a: [number, number, number]; b: [number, number, number]; c: [number, number, number]; centering: [number, number, number][] };
+  dimerHbonds: { i: number; j: number; d: number }[];
+  hexamerHbonds: { i: number; j: number; d: number }[];
+  dimerContacts: [number, number][];
+  hexamerContacts: [number, number][];
+}
+
+/** Low-resolution surfaces for the granule level: the insulin hexamer, ZnT8 and V-ATPase (angstrom;
+ * membrane proteins with y = membrane normal towards the cytosol, origin on the mid-plane). */
+export interface GranuleProtein {
+  name: 'hexamer' | 'ZnT8' | 'V-ATPase';
+  pdbId: string;
+  parts: { name: string; geometry: THREE.BufferGeometry }[];
+  footprintRadius?: number;
+  bounds: { min: [number, number, number]; max: [number, number, number] };
+}
+
+async function loadSurfaces<T extends string>(path: string): Promise<Record<T, { name: T; pdbId: string; footprintRadius?: number; bounds: GranuleProtein['bounds']; parts: { name: string; geometry: THREE.BufferGeometry }[] }>> {
+  type Meta = { proteins: { name: T; pdbId: string; footprintRadius?: number; bounds: GranuleProtein['bounds']; parts: { name: string; vertexOffset: number; vertexCount: number; indexOffset: number; indexCount: number }[] }[] };
+  const [meta, bin] = await Promise.all([
+    fetch(asset(`${path}.json`)).then((r) => r.json() as Promise<Meta>),
+    fetch(asset(`${path}.bin`)).then((r) => r.arrayBuffer()),
+  ]);
+  const out = {} as Record<T, { name: T; pdbId: string; footprintRadius?: number; bounds: GranuleProtein['bounds']; parts: { name: string; geometry: THREE.BufferGeometry }[] }>;
+  for (const p of meta.proteins) {
+    out[p.name] = {
+      name: p.name, pdbId: p.pdbId, footprintRadius: p.footprintRadius, bounds: p.bounds,
+      parts: p.parts.map((q) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bin, q.vertexOffset, q.vertexCount * 3), 3));
+        g.setIndex(new THREE.BufferAttribute(new Uint32Array(bin, q.indexOffset, q.indexCount), 1));
+        g.computeVertexNormals();
+        return { name: q.name, geometry: g };
+      }),
+    };
+  }
+  return out;
+}
+
 export interface Data {
   cell: THREE.Group;
   /** Low-detail mitochondrion for the cell level: outer membrane, and inner membrane with cristae. */
@@ -133,6 +179,8 @@ export interface Data {
   site: SiteData;
   respirasome: Respirasome;
   membraneProteins: Record<MembraneProtein['name'], MembraneProtein>;
+  hexamer: HexamerData;
+  granuleProteins: Record<GranuleProtein['name'], GranuleProtein>;
 }
 
 let data: Data | null = null;
@@ -168,9 +216,9 @@ async function loadAtp(): Promise<Structure> {
 
 export async function loadAll(onProgress: (done: number, total: number) => void): Promise<Data> {
   let done = 0;
-  const total = 8;
+  const total = 10;
   const tick = <T,>(p: Promise<T>) => p.then((v) => (onProgress(++done, total), v));
-  const [cell, mito, sites, atp, site, lod, respirasome, membraneProteins] = await Promise.all([
+  const [cell, mito, sites, atp, site, lod, respirasome, membraneProteins, hexamer, granuleProteins] = await Promise.all([
     tick(loadGltf('models/cell.glb')),
     tick(loadGltf('models/mitochondrion.glb')),
     tick(fetch(asset('models/mitochondrion-sites.json')).then((r) => r.json() as Promise<{ sites: MitoSite[] }>)),
@@ -179,12 +227,14 @@ export async function loadAll(onProgress: (done: number, total: number) => void)
     tick(loadGltf('models/mitochondrion-lod.glb')),
     tick(loadRespirasome()),
     tick(loadMembraneProteins()),
+    tick(fetch(asset('data/insulin-hexamer.json')).then((r) => r.json() as Promise<HexamerData>)),
+    tick(loadSurfaces<GranuleProtein['name']>('data/granule-proteins')),
   ]);
   const geometryOf = (name: string) => {
     const m = lod.getObjectByName(name) as THREE.Mesh | undefined;
     if (!m) throw new Error(`mitochondrion-lod.glb has no ${name}`);
     return m.geometry;
   };
-  data = { cell, mito, mitoSites: sites.sites, atp, site, respirasome, membraneProteins, mitoLod: { outer: geometryOf('Outer'), inner: geometryOf('Inner') } };
+  data = { cell, mito, mitoSites: sites.sites, atp, site, respirasome, membraneProteins, hexamer, granuleProteins, mitoLod: { outer: geometryOf('Outer'), inner: geometryOf('Inner') } };
   return data;
 }

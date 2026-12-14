@@ -7,6 +7,8 @@ import { LEVELS, ORDER, type LevelId } from '../content/levels';
 import { AtpSynthaseScene } from '../scenes/AtpSynthaseScene';
 import { CatalyticSiteScene } from '../scenes/CatalyticSiteScene';
 import { CellScene } from '../scenes/CellScene';
+import { GranuleScene } from '../scenes/GranuleScene';
+import { InsulinHexamerScene } from '../scenes/InsulinHexamerScene';
 import { MitochondrionScene } from '../scenes/MitochondrionScene';
 import type { Role, SceneProps } from '../scenes/types';
 import { applySwitch } from './Controller';
@@ -17,6 +19,8 @@ const SCENES: Record<LevelId, ComponentType<SceneProps>> = {
   mitochondrion: MitochondrionScene,
   'atp-synthase': AtpSynthaseScene,
   'catalytic-site': CatalyticSiteScene,
+  granule: GranuleScene,
+  'insulin-hexamer': InsulinHexamerScene,
 };
 
 const IDENTITY = new THREE.Matrix4();
@@ -53,6 +57,7 @@ export function World() {
         let matrix = IDENTITY;
         let visible = false;
         let hidden: number | null = null;
+        let instance: number | null = w.entries[id]?.index ?? null;
         if (id === w.level) {
           role = 'current';
           visible = true;
@@ -66,11 +71,13 @@ export function World() {
           role = 'child';
           matrix = w.focus.matrix;
           visible = true;
+          instance = w.focus.index;
         }
         const Scene = SCENES[id];
+        // Every level stays mounted (hidden when not drawn), so zooming never waits for a scene to be built.
         return (
           <Frame key={id} matrix={matrix} visible={visible}>
-            <Scene role={role} hidden={hidden} hover={role === 'current' ? w.hover : -1} />
+            <Scene role={role} hidden={hidden} hover={role === 'current' ? w.hover : -1} instance={instance} />
           </Frame>
         );
       })}

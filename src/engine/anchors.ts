@@ -4,15 +4,16 @@
 // The camera crosses from one level to the next by applying this matrix (or its inverse) to itself,
 // which is why the zoom can be continuous: nothing on screen moves at the moment of the switch.
 import * as THREE from 'three';
-import { CELL_PARAMS, LEVELS, childOf, type LevelId } from '../content/levels';
+import { CELL_PARAMS, LEVELS, type LevelId } from '../content/levels';
 import { randomQuat, rng } from '../scenes/util';
 import LAYOUT from '../content/cell-layout.json';
 import { getData } from './data';
+import { GRANULE_VIEW_DIR, LATTICE_ROT, granuleGeometry } from './granule';
 
 export interface Anchor {
   /** The level this anchor holds. */
   child: LevelId;
-  /** Which instance in the parent (which mitochondrion, which ATP synthase). */
+  /** Which instance in the parent. At the cell, mitochondria come first (0 ... MITO_COUNT - 1), then granules. */
   index: number;
   matrix: THREE.Matrix4;
   /** The child's view centre, in parent coordinates. */
@@ -153,6 +154,19 @@ export const CELL_LAYOUT = (() => {
   return { mitos, granules, lysosomes };
 })();
 
+export const MITO_COUNT = CELL_LAYOUT.mitos.length;
+
+/**
+ * Granule state shared by CellScene (which moves and releases granules) and the zoom engine (which picks them):
+ * how many are drawn (the interface can thin them to a tenth), each one's jitter around its home position (um),
+ * and which have been released.
+ */
+export const GRANULES = {
+  count: CELL_LAYOUT.granules.length,
+  offset: new Float32Array(CELL_LAYOUT.granules.length * 3),
+  gone: new Uint8Array(CELL_LAYOUT.granules.length),
+};
+
 /** Free ribosomes (~25 nm). Only a sample is drawn: the real number is far larger. */
 export const RIBOSOMES = (() => {
   const r = rng(17);
@@ -214,14 +228,53 @@ export const CUT_FACE: THREE.Vector3[] = (() => {
 export const GRANULE_VOLUME_SHARE =
   CELL_LAYOUT.granules.reduce((sum, g) => sum + (Math.PI / 6) * g.s ** 3, 0) / CELL_PARAMS.cellVolume;
 
-/** Child view centres of a level's anchors, in that level's coordinates (for picking and focusing). */
-const centerCache = new Map<LevelId, THREE.Vector3[]>();
-export function anchorCenters(level: LevelId): THREE.Vector3[] {
+/** The kind of child that instance `index` of `level` holds. */
+export function childAt(level: LevelId, index: number): LevelId | null {
+  switch (level) {
+    case 'cell':
+      return index < MITO_COUNT ? 'mitochondrion' : 'granule';
+    case 'mitochondrion':
+      return 'atp-synthase';
+    case 'atp-synthase':
+      return 'catalytic-site';
+    case 'granule':
+      return 'insulin-hexamer';
+    default:
+      return null;
+  }
+}
+
+/** Whether child `index` can be picked now (a granule may be released, or hidden by the thinning option). */
+export function anchorAvailable(level: LevelId, index: number): boolean {
+  if (level !== 'cell' || index < MITO_COUNT) return true;
+  const g = index - MITO_COUNT;
+  return g < GRANULES.count && !GRANULES.gone[g];
+}
+
+/** How close the orbit target must come to child `index` to focus it, in `level` units. */
+export function anchorRadius(level: LevelId, index: number): number {
+  if (level === 'cell') return index < MITO_COUNT ? 0.6 : CELL_LAYOUT.granules[index - MITO_COUNT].s / 2 + 0.1;
+  return LEVELS[level].zoom.focusRadius ?? 0;
+}
+
+/** Diameter (um) of the granule a granule-level scene shows. */
+export function granuleDiameter(self: number | null | undefined): number {
+  const g = self != null ? CELL_LAYOUT.granules[self - MITO_COUNT] : undefined;
+  return g ? g.s : CELL_PARAMS.granuleDiameter.mean;
+}
+
+/**
+ * Child view centres of a level's anchors, in that level's coordinates (for picking and focusing).
+ * `self` is the index of the level's own instance in its parent; only the granule needs it (its size).
+ */
+const centerCache = new Map<string, THREE.Vector3[]>();
+export function anchorCenters(level: LevelId, self?: number | null): THREE.Vector3[] {
+  if (level === 'granule') return granuleGeometry(granuleDiameter(self)).centers;
   const hit = centerCache.get(level);
   if (hit) return hit;
   let out: THREE.Vector3[] = [];
-  // Live references: the mitochondria move (CellScene), and picking follows them.
-  if (level === 'cell') out = CELL_LAYOUT.mitos.map((m) => m.p);
+  // Live references: mitochondria and granules move (CellScene), and picking follows them.
+  if (level === 'cell') out = [...CELL_LAYOUT.mitos.map((m) => m.p), ...CELL_LAYOUT.granules.map((g) => g.p)];
   else if (level === 'mitochondrion' || level === 'atp-synthase') {
     out = Array.from({ length: anchorCount(level) }, (_, i) => makeAnchor(level, i, new THREE.Vector3(0, 0, 1)).center);
   }
@@ -229,29 +282,44 @@ export function anchorCenters(level: LevelId): THREE.Vector3[] {
   return out;
 }
 
-export function anchorCount(level: LevelId): number {
-  if (level === 'cell') return CELL_LAYOUT.mitos.length;
+export function anchorCount(level: LevelId, self?: number | null): number {
+  if (level === 'cell') return MITO_COUNT + CELL_LAYOUT.granules.length;
   if (level === 'mitochondrion') return getData().mitoSites.length;
   if (level === 'atp-synthase') return 1;
+  if (level === 'granule') return anchorCenters(level, self).length;
   return 0;
 }
 
 /**
- * Build the anchor for child `index` of `level`. `camera` (in the level's coordinates) is used only for
- * the mitochondrion: it is turned about its long axis so that its cut-open side faces the viewer.
- * That turn is invisible on the low-detail capsule, which is round about that axis.
+ * Build the anchor for child `index` of `level`. `camera` (in the level's coordinates) is used for the
+ * mitochondrion and the granule: each is turned so that its cut-open side faces the viewer. That turn is
+ * invisible on their low-detail versions, which are round about the turning axis.
  */
-export function makeAnchor(level: LevelId, index: number, camera: THREE.Vector3): Anchor {
-  const child = childOf(level);
+export function makeAnchor(level: LevelId, index: number, camera: THREE.Vector3, self?: number | null): Anchor {
+  const child = childAt(level, index);
   if (!child) throw new Error(`${level} has no child`);
   const matrix = new THREE.Matrix4();
-  if (level === 'cell') {
+  if (level === 'cell' && child === 'mitochondrion') {
     const m = CELL_LAYOUT.mitos[index];
     const local = camera.clone().sub(m.p).applyQuaternion(m.q.clone().invert());
     const spin = new THREE.Quaternion().setFromAxisAngle(Y, Math.atan2(local.x, local.z));
     const q = m.q.clone().multiply(spin).multiply(MITO_TO_CAPSULE);
     const s = MITO_MODEL_SCALE;
     matrix.compose(m.p, q, new THREE.Vector3(s, s, s));
+  } else if (level === 'cell') {
+    // A granule: fold its current jitter into its home position, so the detailed granule lands where the
+    // small one is drawn (CellScene holds a focused granule still). It turns so the camera sees its cut face
+    // (+z) at an angle (GRANULE_VIEW_DIR).
+    const gi = index - MITO_COUNT;
+    const g = CELL_LAYOUT.granules[gi];
+    const o = GRANULES.offset;
+    g.p.x += o[gi * 3];
+    g.p.y += o[gi * 3 + 1];
+    g.p.z += o[gi * 3 + 2];
+    o[gi * 3] = o[gi * 3 + 1] = o[gi * 3 + 2] = 0;
+    const dir = camera.clone().sub(g.p);
+    const q = dir.lengthSq() > 0 ? new THREE.Quaternion().setFromUnitVectors(GRANULE_VIEW_DIR, dir.normalize()) : new THREE.Quaternion();
+    matrix.compose(g.p, q, new THREE.Vector3(1e-3, 1e-3, 1e-3));
   } else if (level === 'mitochondrion') {
     const site = getData().mitoSites[index];
     const n = new THREE.Vector3(...site.normal).normalize();
@@ -262,6 +330,10 @@ export function makeAnchor(level: LevelId, index: number, camera: THREE.Vector3)
     const s = getData().atp;
     const site = new THREE.Vector3(...s.meta.site.position).sub(s.axisOrigin).applyQuaternion(s.align);
     matrix.makeTranslation(site.x, site.y, site.z);
+  } else if (level === 'granule') {
+    // A hexamer of the core's crystal: angstrom inside nm, turned with the lattice.
+    const c = anchorCenters('granule', self)[index];
+    matrix.compose(c, LATTICE_ROT, new THREE.Vector3(0.1, 0.1, 0.1));
   }
   const center = new THREE.Vector3(...LEVELS[child].viewCenter).applyMatrix4(matrix);
   const scale = new THREE.Vector3().setFromMatrixColumn(matrix, 0).length();
@@ -269,22 +341,37 @@ export function makeAnchor(level: LevelId, index: number, camera: THREE.Vector3)
 }
 
 export const HOME_DIR = new THREE.Vector3(0.35, 0.25, 1).normalize();
+/** A direction out of the granule's cut face, in the hexamer's own frame. */
+const HEX_VIEW_DIR = new THREE.Vector3(0.3, 0.2, 1).normalize().applyQuaternion(LATTICE_ROT.clone().invert());
 
 export function homeCamera(level: LevelId): THREE.Vector3 {
   const L = LEVELS[level];
-  return new THREE.Vector3(...L.viewCenter).addScaledVector(HOME_DIR, L.homeDistance);
+  // In the granule and the hexamer, look from outside the granule's cut face, not from inside the core.
+  const dir =
+    level === 'granule' ? GRANULE_VIEW_DIR
+    : level === 'insulin-hexamer' ? HEX_VIEW_DIR
+    : HOME_DIR;
+  return new THREE.Vector3(...L.viewCenter).addScaledVector(dir, L.homeDistance);
 }
 
-/** The child instance used when a level is opened directly from a link. */
-export function defaultAnchor(level: LevelId): Anchor {
+/** The child instance of kind `child` used when a level is opened directly from a link. */
+export function defaultAnchor(level: LevelId, child: LevelId, self?: number | null): Anchor {
   const cam = homeCamera(level);
-  const centers = anchorCenters(level);
+  const centers = anchorCenters(level, self);
   // The instance nearest to the spot the home view looks at, so the link opens somewhere sensible.
   const aim = new THREE.Vector3(...LEVELS[level].viewCenter);
   if (level === 'mitochondrion') aim.set(0, 0.5, -1); // a crista rim near the middle of the cut face
-  let best = 0;
+  if (level === 'cell' && child === 'granule') {
+    // Just behind the middle of the cut face, so the granule is in the open.
+    aim.set(0, 0, 0);
+    CUT_FACE.forEach((v) => aim.add(v));
+    aim.divideScalar(CUT_FACE.length).addScaledVector(CUT.normal, -0.6);
+  }
+  let best = -1;
   centers.forEach((c, i) => {
-    if (c.distanceTo(aim) < centers[best].distanceTo(aim)) best = i;
+    if (childAt(level, i) !== child || !anchorAvailable(level, i)) return;
+    if (level === 'cell' && child === 'granule' && CUT.normal.dot(c) > CUT.offset - 0.4) return; // cut away
+    if (best < 0 || c.distanceTo(aim) < centers[best].distanceTo(aim)) best = i;
   });
-  return makeAnchor(level, best, cam);
+  return makeAnchor(level, Math.max(0, best), cam, self);
 }
