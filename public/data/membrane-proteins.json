@@ -1,0 +1,94 @@
+{
+ "units": "angstrom",
+ "proteins": [
+  {
+   "name": "VDAC",
+   "pdbId": "2JK4",
+   "parts": [
+    {
+     "name": "VDAC1",
+     "atoms": 2207,
+     "vertexOffset": 0,
+     "vertexCount": 184,
+     "indexOffset": 2208,
+     "indexCount": 1104
+    }
+   ],
+   "bounds": {
+    "min": [
+     -23.7,
+     -25.6,
+     -26.8
+    ],
+    "max": [
+     28.5,
+     27.6,
+     26.4
+    ]
+   },
+   "footprintRadius": 23.0
+  },
+  {
+   "name": "MCU",
+   "pdbId": "6WDN",
+   "parts": [
+    {
+     "name": "MCU-EMRE",
+     "atoms": 7240,
+     "vertexOffset": 6624,
+     "vertexCount": 990,
+     "indexOffset": 18504,
+     "indexCount": 5964
+    },
+    {
+     "name": "MICU1-MICU2",
+     "atoms": 5372,
+     "vertexOffset": 42360,
+     "vertexCount": 636,
+     "indexOffset": 49992,
+     "indexCount": 3816
+    }
+   ],
+   "bounds": {
+    "min": [
+     -39.4,
+     -72.9,
+     -38.9
+    ],
+    "max": [
+     39.4,
+     87.9,
+     73.6
+    ]
+   },
+   "footprintRadius": 28.5
+  },
+  {
+   "name": "ANT",
+   "pdbId": "1OKC",
+   "parts": [
+    {
+     "name": "AAC1",
+     "atoms": 2254,
+     "vertexOffset": 65256,
+     "vertexCount": 282,
+     "indexOffset": 68640,
+     "indexCount": 1680
+    }
+   ],
+   "bounds": {
+    "min": [
+     -18.0,
+     -30.0,
+     -21.7
+    ],
+    "max": [
+     22.3,
+     33.0,
+     28.6
+    ]
+   },
+   "footprintRadius": 21.2
+  }
+ ]
+}

@@ -1,0 +1,93 @@
+{
+ "units": "angstrom",
+ "proteins": [
+  {
+   "name": "hexamer",
+   "pdbId": "1MSO",
+   "parts": [
+    {
+     "name": "hexamer",
+     "atoms": 2412,
+     "vertexOffset": 0,
+     "vertexCount": 344,
+     "indexOffset": 4128,
+     "indexCount": 2052
+    }
+   ],
+   "bounds": {
+    "min": [
+     -23.6,
+     -24.3,
+     -19.3
+    ],
+    "max": [
+     25.4,
+     24.4,
+     18.9
+    ]
+   }
+  },
+  {
+   "name": "ZnT8",
+   "pdbId": "6XPE",
+   "parts": [
+    {
+     "name": "ZnT8",
+     "atoms": 4284,
+     "vertexOffset": 12336,
+     "vertexCount": 510,
+     "indexOffset": 18456,
+     "indexCount": 3048
+    }
+   ],
+   "bounds": {
+    "min": [
+     -27.5,
+     -22.4,
+     -32.3
+    ],
+    "max": [
+     27.5,
+     66.7,
+     32.3
+    ]
+   },
+   "footprintRadius": 27.5
+  },
+  {
+   "name": "V-ATPase",
+   "pdbId": "6WM2",
+   "parts": [
+    {
+     "name": "V1",
+     "atoms": 42041,
+     "vertexOffset": 30648,
+     "vertexCount": 4141,
+     "indexOffset": 80340,
+     "indexCount": 24930
+    },
+    {
+     "name": "Vo",
+     "atoms": 23410,
+     "vertexOffset": 180060,
+     "vertexCount": 2267,
+     "indexOffset": 207264,
+     "indexCount": 13614
+    }
+   ],
+   "bounds": {
+    "min": [
+     -72.5,
+     -68.1,
+     -51.0
+    ],
+    "max": [
+     75.2,
+     215.8,
+     117.7
+    ]
+   },
+   "footprintRadius": 64.7
+  }
+ ]
+}

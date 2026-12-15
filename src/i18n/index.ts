@@ -2,6 +2,8 @@
 // adding English later means adding en.json with the same keys.
 import zh from './zh.json';
 
+// The page shows only each level's name. The rest of a level's text (what it is, steps, what is
+// simplified, sources) is kept here as the record of where its numbers and structures come from.
 export type LevelText = {
   name: string;
   hint: string;
@@ -10,6 +12,8 @@ export type LevelText = {
   rules: string;
   simplified: string[];
   sources: { label: string; url: string }[];
+  /** Step-by-step mechanism, for levels that show one (the 3D view follows the chosen step). */
+  steps?: { title: string; basis: string; body: string }[];
 };
 
 const dict = zh;

@@ -3,20 +3,21 @@
 // position is re-expressed in the child's coordinates (see anchors.ts); the picture does not change at
 // that moment, so there is no cut and no fade.
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import * as THREE from 'three';
-import { LEVELS, childOf, pathTo, type LevelId } from '../content/levels';
-import { CELL_LAYOUT, anchorCenters, homeCamera, makeAnchor, type Anchor } from './anchors';
+import { LEVELS, childrenOf, pathTo, type LevelId } from '../content/levels';
+import { CELL_LAYOUT, DOCKING, MITO_COUNT, anchorAvailable, anchorCenters, anchorRadius, childAt, granuleDiameter, homeCamera, leadsTo, makeAnchor, type Anchor } from './anchors';
 import { contextDetail, nearClip, pocket } from './pocket';
-import { domRefs, getSim } from './store';
+import { domRefs } from './store';
 import { getWorld, setWorld } from './world';
 
 type Autopilot =
   /** Fly into `anchor` (a child of the current level), then keep going until `goal`. */
   | { kind: 'in'; anchor: Anchor | null; goal: LevelId }
-  | { kind: 'out'; goal: LevelId }
+  /** Fly out to `goal`, an ancestor; then, if `then` is set, in again to `then` (a level on another branch). */
+  | { kind: 'out'; goal: LevelId; then?: LevelId }
   /** Ease to the current level's resting view. */
-  | { kind: 'settle' };
+  | { kind: 'settle'; at?: THREE.Vector3; distance?: number; dir?: THREE.Vector3 };
 
 export const view = {
   target: new THREE.Vector3(),
@@ -28,21 +29,37 @@ export const view = {
   /** Coordinate change waiting for React to swap the scene graph to the new level. */
   switching: null as THREE.Matrix4 | null,
   noticeUntil: 0,
+  /** When the person last dragged, scrolled or pressed a key (performance.now()). */
+  lastInput: -Infinity,
 };
 
-/** Fly to any level on the chain (an ancestor or a descendant of the current one). */
+/** Fly to any level: an ancestor, a descendant, or a level on another branch (out to the shared ancestor, then in). */
 export function flyTo(goal: LevelId): void {
   const w = getWorld();
+  const here = pathTo(w.level);
+  const there = pathTo(goal);
   if (goal === w.level) view.autopilot = { kind: 'settle' };
-  else if (pathTo(w.level).includes(goal)) view.autopilot = { kind: 'out', goal };
-  else if (pathTo(goal).includes(w.level)) view.autopilot = { kind: 'in', anchor: null, goal };
+  else if (here.includes(goal)) view.autopilot = { kind: 'out', goal };
+  else if (there.includes(w.level)) view.autopilot = { kind: 'in', anchor: null, goal };
+  else view.autopilot = { kind: 'out', goal: here.filter((id) => there.includes(id)).at(-1)!, then: goal };
+  view.pendingZoom = 0;
+}
+
+/**
+ * Ease the view to a point of the current level (e.g. the part a mechanism step shows), optionally from
+ * direction `dir` (target to camera). Mechanism steps play by themselves, so this does nothing while the
+ * person is steering the view (any input in the last 10 s) or the camera is flying somewhere.
+ */
+export function lookAt(at: THREE.Vector3, distance?: number, dir?: THREE.Vector3): void {
+  if (performance.now() - view.lastInput < 10000 || (view.autopilot && view.autopilot.kind !== 'settle')) return;
+  view.autopilot = { kind: 'settle', at: at.clone(), distance, dir: dir?.clone().normalize() };
   view.pendingZoom = 0;
 }
 
 /** Fly into child instance `index` of the current level. */
 export function flyInto(index: number, camera: THREE.Camera): void {
   const w = getWorld();
-  const child = childOf(w.level);
+  const child = childAt(w.level, index, w.entries[w.level]?.index);
   if (!child) return;
   const anchor = w.focus?.index === index ? w.focus : reuseOrMake(w.level, index, camera.position);
   view.autopilot = { kind: 'in', anchor, goal: child };
@@ -51,22 +68,37 @@ export function flyInto(index: number, camera: THREE.Camera): void {
 }
 
 function reuseOrMake(level: LevelId, index: number, cam: THREE.Vector3): Anchor {
-  const child = childOf(level)!;
-  const known = getWorld().entries[child];
-  return known && known.index === index ? known : makeAnchor(level, index, cam);
+  const w = getWorld();
+  const known = w.entries[childAt(level, index, w.entries[level]?.index)!];
+  return known && known.index === index ? known : makeAnchor(level, index, cam, w.entries[level]?.index);
 }
 
-function nearestIndex(level: LevelId, p: THREE.Vector3): { index: number; dist: number } {
+/** Entries after entering `anchor`: entries below it belong to the instance entered before, so a new one drops them. */
+function enterEntries(entries: Partial<Record<LevelId, Anchor>>, anchor: Anchor): Partial<Record<LevelId, Anchor>> {
+  const out = { ...entries, [anchor.child]: anchor };
+  if (entries[anchor.child]?.index !== anchor.index) {
+    for (const id of Object.keys(out) as LevelId[]) if (id !== anchor.child && pathTo(id).includes(anchor.child)) delete out[id];
+  }
+  return out;
+}
+
+/** The child of `level` (optionally only of kind `only`) nearest to p, measured in units of each child's focus radius. */
+function nearestIndex(level: LevelId, p: THREE.Vector3, only?: LevelId, goal?: LevelId): { index: number; dist: number; score: number } {
+  const self = getWorld().entries[level]?.index;
   let index = -1;
   let dist = Infinity;
-  anchorCenters(level).forEach((c, i) => {
+  let score = Infinity;
+  anchorCenters(level, getWorld().entries[level]?.index).forEach((c, i) => {
+    if ((only && childAt(level, i, self) !== only) || !anchorAvailable(level, i, self) || (goal && !leadsTo(level, i, goal))) return;
     const d = c.distanceTo(p);
-    if (d < dist) {
+    const s = d / anchorRadius(level, i, self);
+    if (s < score) {
+      score = s;
       dist = d;
       index = i;
     }
   });
-  return { index, dist };
+  return { index, dist, score };
 }
 
 const raycaster = new THREE.Raycaster();
@@ -88,13 +120,18 @@ function raycastScene(scene: THREE.Scene, camera: THREE.Camera, ndc: THREE.Vecto
 
 /** Which child of the current level is under the pointer: a direct hit, or the nearest marker within 16 px. */
 function pickAnchor(scene: THREE.Scene, camera: THREE.Camera, ndc: THREE.Vector2, size: { width: number; height: number }): number {
-  const level = getWorld().level;
+  const w = getWorld();
+  const level = w.level;
   const hit = raycastScene(scene, camera, ndc);
-  if (hit && hit.object.userData.anchorLevel === level) return hit.instanceId ?? hit.object.userData.anchorIndex ?? -1;
+  if (hit && hit.object.userData.anchorLevel === level) {
+    const i = (hit.instanceId ?? hit.object.userData.anchorIndex ?? -1) + (hit.object.userData.anchorOffset ?? 0);
+    if (i >= 0 && anchorAvailable(level, i, w.entries[level]?.index)) return i;
+  }
   let best = -1;
   let bestPx = 16;
   const v = new THREE.Vector3();
-  anchorCenters(level).forEach((c, i) => {
+  anchorCenters(level, w.entries[level]?.index).forEach((c, i) => {
+    if (level === 'cell' && i >= MITO_COUNT) return; // granules are picked only by a direct hit: they are small and many
     v.copy(c).project(camera);
     if (v.z > 1 || v.z < -1) return;
     const px = Math.hypot(((v.x - ndc.x) * size.width) / 2, ((v.y - ndc.y) * size.height) / 2);
@@ -157,12 +194,18 @@ export function Controller() {
   // A small hook for automated checks (screenshots of a zoom sequence); it changes nothing by itself.
   useEffect(() => {
     (window as unknown as { __cellZoom: unknown }).__cellZoom = {
-      state: () => ({ level: getWorld().level, d: cam.position.distanceTo(view.target), focus: getWorld().focus?.index ?? null, revealed: getWorld().revealed, ap: view.autopilot?.kind ?? null, pz: view.pendingZoom, t: view.target.toArray().map(Math.round), site: anchorCenters('atp-synthase')[0].toArray().map(Math.round) }),
+      state: () => ({ level: getWorld().level, d: cam.position.distanceTo(view.target), focus: getWorld().focus?.index ?? null, revealed: getWorld().revealed, ap: view.autopilot?.kind ?? null, pz: view.pendingZoom, t: view.target.toArray().map(Math.round), site: anchorCenters('atp-synthase')[0].toArray().map(Math.round), granule: getWorld().entries.granule?.index ?? null, docking: { ...DOCKING } }),
       anchorOnScreen: (i: number) => {
-        const v = anchorCenters(getWorld().level)[i].clone().project(cam);
+        const w = getWorld();
+        const v = anchorCenters(w.level, w.entries[w.level]?.index)[i].clone().project(cam);
         return { x: ((v.x + 1) / 2) * size.width, y: ((1 - v.y) / 2) * size.height, z: v.z };
       },
-      anchors: () => anchorCenters(getWorld().level).length,
+      project: (x: number, y: number, z: number) => {
+        const v = new THREE.Vector3(x, y, z).project(cam);
+        return { x: Math.round(((v.x + 1) / 2) * size.width), y: Math.round(((1 - v.y) / 2) * size.height), cam: cam.position.toArray().map(Math.round) };
+      },
+      anchors: () => anchorCenters(getWorld().level, getWorld().entries[getWorld().level]?.index).length,
+      flyTo,
       placed: () => [CELL_LAYOUT.mitos.length, CELL_LAYOUT.granules.length],
     };
   }, [cam, size]);
@@ -212,6 +255,7 @@ export function Controller() {
       const k = e.key.toLowerCase();
       if (!['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd'].includes(k)) return;
       e.preventDefault();
+      view.lastInput = performance.now();
       if (e.type === 'keydown') keys.add(k);
       else keys.delete(k);
     };
@@ -224,6 +268,7 @@ export function Controller() {
         drag.y = e.clientY;
         drag.moved += Math.abs(dx) + Math.abs(dy);
         if (drag.moved > 4) {
+          view.lastInput = performance.now();
           if (drag.pan) pan(dx, dy);
           else {
             if (view.autopilot?.kind !== 'in') view.autopilot = null;
@@ -245,6 +290,7 @@ export function Controller() {
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      view.lastInput = performance.now();
       // A sideways two-finger swipe on a trackpad pans; up/down and pinch zoom.
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey) {
         pan(-e.deltaX, 0);
@@ -260,7 +306,7 @@ export function Controller() {
       // While a child is in focus and the cursor is on it, keep zooming toward the child itself, even when
       // something else is hit first (the catalytic site is buried inside the protein).
       const w = getWorld();
-      const radius = LEVELS[w.level].zoom.focusRadius;
+      const radius = w.focus ? anchorRadius(w.level, w.focus.index, w.entries[w.level]?.index) : 0;
       if (w.focus && radius) {
         const onRay = raycaster.ray.closestPointToPoint(w.focus.center, new THREE.Vector3());
         if (onRay.distanceTo(w.focus.center) < radius) view.pivot.copy(w.focus.center);
@@ -310,23 +356,23 @@ export function Controller() {
     };
   }, [gl, scene, cam, size]);
 
-  const viewOffset = useRef(0);
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
     const w = getWorld();
     const L = LEVELS[w.level];
     const z = L.zoom;
-    const child = childOf(w.level);
-    const C = child ? LEVELS[child] : null;
+    const hasChildren = childrenOf(w.level).length > 0;
     const now = performance.now();
 
     // 1. Autopilot.
     let ap = view.autopilot;
     if (ap?.kind === 'in' && !ap.anchor && !view.switching) {
-      if (!child) ap = view.autopilot = { kind: 'settle' };
+      const path = pathTo(ap.goal);
+      const next = path[path.indexOf(w.level) + 1];
+      const { index } = next ? nearestIndex(w.level, view.target, next, ap.goal) : { index: -1 };
+      if (index < 0) ap = view.autopilot = { kind: 'settle' };
       else {
-        const { index } = nearestIndex(w.level, view.target);
         ap.anchor = reuseOrMake(w.level, index, cam.position);
         setWorld({ focus: ap.anchor });
       }
@@ -334,15 +380,16 @@ export function Controller() {
     if (ap && !view.switching) {
       let aim: THREE.Vector3;
       let goal: number;
-      if (ap.kind === 'in' && ap.anchor && C) {
+      if (ap.kind === 'in' && ap.anchor) {
+        const C = LEVELS[ap.anchor.child];
         aim = ap.anchor.center;
         goal = Math.min(C.homeDistance, C.zoom.enterAt! * 0.9) * ap.anchor.scale;
       } else if (ap.kind === 'out') {
         aim = view.target;
         goal = (z.exit ?? L.homeDistance) * 1.25;
       } else {
-        aim = new THREE.Vector3(...L.viewCenter);
-        goal = L.homeDistance;
+        aim = ap.kind === 'settle' && ap.at ? ap.at : new THREE.Vector3(...L.viewCenter);
+        goal = (ap.kind === 'settle' && ap.distance) || L.homeDistance;
       }
       const move = aim.clone().sub(view.target).multiplyScalar(1 - Math.exp(-dt * 3));
       view.target.add(move);
@@ -350,7 +397,16 @@ export function Controller() {
       const d = cam.position.distanceTo(view.target);
       const remaining = Math.log(goal / d);
       zoomAbout(cam, view.target, remaining * (1 - Math.exp(-dt * 2.4)));
-      if (ap.kind === 'settle' && Math.abs(remaining) < 0.01 && aim.distanceTo(view.target) < d * 0.01) view.autopilot = null;
+      let turned = true;
+      if (ap.kind === 'settle' && ap.dir) {
+        const off = cam.position.clone().sub(view.target);
+        const from = off.clone().normalize();
+        const q = new THREE.Quaternion().setFromUnitVectors(from, ap.dir);
+        q.slerp(new THREE.Quaternion(), Math.exp(-dt * 2.4));
+        cam.position.copy(view.target).add(off.applyQuaternion(q));
+        turned = from.angleTo(ap.dir) < 0.01;
+      }
+      if (ap.kind === 'settle' && turned && Math.abs(remaining) < 0.01 && aim.distanceTo(view.target) < d * 0.01) view.autopilot = null;
       cam.up.copy(view.up);
       cam.lookAt(view.target);
     }
@@ -368,31 +424,34 @@ export function Controller() {
     // 3. Focus: the child nearest the orbit target.
     let focus = w.focus;
     let revealed = w.revealed;
-    if (!view.switching && child) {
+    if (!view.switching && hasChildren) {
       if (view.autopilot?.kind === 'in' && view.autopilot.anchor) focus = view.autopilot.anchor;
       else {
         const near = nearestIndex(w.level, view.target);
-        const keep = focus && focus.center.distanceTo(view.target) < z.focusRadius! * 1.5;
-        if (near.index >= 0 && near.dist < z.focusRadius! && near.index !== focus?.index) {
+        const self = w.entries[w.level]?.index;
+        const keep = focus && anchorAvailable(w.level, focus.index, self) && focus.center.distanceTo(view.target) < anchorRadius(w.level, focus.index, self) * 1.5;
+        if (near.index >= 0 && near.score < 1 && near.index !== focus?.index) {
           focus = reuseOrMake(w.level, near.index, cam.position);
         } else if (!keep) focus = null;
       }
-      revealed = !!focus && d / focus.scale < C!.zoom.revealAt!;
+      revealed = !!focus && d / focus.scale < LEVELS[focus.child].zoom.revealAt!;
       if (focus !== w.focus || revealed !== w.revealed) setWorld({ focus, revealed });
     }
 
     // 4. Cross into the child, or out to the parent.
     if (!view.switching) {
-      if (focus && C && d / focus.scale < C.zoom.enterAt!) {
+      if (focus && d / focus.scale < LEVELS[focus.child].zoom.enterAt!) {
         view.switching = focus.matrix.clone().invert();
         const next = view.autopilot;
-        if (next?.kind === 'in') view.autopilot = child === next.goal ? { kind: 'settle' } : { kind: 'in', anchor: null, goal: next.goal };
-        setWorld({ level: child!, entries: { ...w.entries, [child!]: focus }, focus: null, revealed: false, hover: -1 });
+        if (next?.kind === 'in') view.autopilot = focus.child === next.goal ? { kind: 'settle' } : { kind: 'in', anchor: null, goal: next.goal };
+        setWorld({ level: focus.child, entries: enterEntries(w.entries, focus), focus: null, revealed: false, hover: -1 });
       } else if (L.parent && z.exit && d > z.exit) {
         const entry = w.entries[w.level]!;
         view.switching = entry.matrix.clone();
         const next = view.autopilot;
-        if (next?.kind === 'out' && next.goal === L.parent) view.autopilot = { kind: 'settle' };
+        if (next?.kind === 'out' && next.goal === L.parent) {
+          view.autopilot = next.then ? { kind: 'in', anchor: null, goal: next.then } : { kind: 'settle' };
+        }
         setWorld({ level: L.parent, focus: entry, revealed: true, hover: -1 });
       }
     }
@@ -415,7 +474,8 @@ export function Controller() {
     //    ball-and-stick site at its end shows while the rest of the protein stays around it.
     pocket.uClipEnd.value.copy(cam.position);
     const tunnel = THREE.MathUtils.clamp(0.4 * d, 15, 30);
-    if (w.level === 'atp-synthase' && w.focus && w.revealed && C) {
+    if (w.level === 'atp-synthase' && w.focus && w.revealed) {
+      const C = LEVELS[w.focus.child];
       const t = THREE.MathUtils.smoothstep(C.zoom.revealAt! - d, 0, C.zoom.revealAt! * 0.25);
       pocket.uClipCenter.value.copy(w.focus.center);
       pocket.uClipRadius.value = t * tunnel;
@@ -430,16 +490,17 @@ export function Controller() {
     // Clear the packed cytoplasm between the camera and what it is looking at, once the camera is inside the cell.
     nearClip.uClipCenter.value.copy(cam.position);
     nearClip.uClipEnd.value.copy(cam.position);
+    if (w.level === 'granule') nearClip.uClipEnd.value.copy(view.target);
     if (w.level === 'cell') nearClip.uClipRadius.value = 0.8 * d * (1 - THREE.MathUtils.smoothstep(d, 6, 8));
     else if (w.level === 'mitochondrion') nearClip.uClipRadius.value = 0.8 * d;
+    // In a granule: clear a tube from the camera to the granule, wide enough to free its outline of the
+    // crowd of other granules (the real cytoplasm is that packed).
+    else if (w.level === 'granule') nearClip.uClipRadius.value = (granuleDiameter(w.entries.granule?.index) * 1000) / 2 + 400;
     else nearClip.uClipRadius.value = 0;
 
     // 7. Depth range follows the zoom (with a logarithmic depth buffer, so the ratio can be large).
     cam.near = d * 0.002;
     cam.far = d * 4000;
-    const goalOffset = getSim().panelOpen && size.width > 900 ? 190 : 0;
-    viewOffset.current += (goalOffset - viewOffset.current) * (1 - Math.exp(-dt * 8));
-    cam.setViewOffset(size.width, size.height, Math.round(viewOffset.current), 0, size.width, size.height);
     cam.updateProjectionMatrix();
 
     // 8. Scale bar, scale ladder, notices.
