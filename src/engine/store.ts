@@ -4,8 +4,6 @@ import { useSyncExternalStore } from 'react';
 export interface SimState {
   playing: boolean;
   showInhibitor: boolean;
-  /** Whether the info panel is open; the 3D view shifts left so nothing is hidden behind it. */
-  panelOpen: boolean;
   /** Draw only one in ten insulin granules, to see past them. */
   sparseGranules: boolean;
   /** Cut the cell open with a plane, like a textbook drawing, to show the inside. */
@@ -25,7 +23,7 @@ export interface StepState {
   from: number;
 }
 
-let state: SimState = { playing: true, showInhibitor: false, panelOpen: true, sparseGranules: false, cutaway: true, motion: true,
+let state: SimState = { playing: true, showInhibitor: false, sparseGranules: false, cutaway: true, motion: true,
   steps: { 'insulin-hexamer': { i: 2, at: 0, from: 2 }, 'snare-complex': { i: 0, at: 0, from: 0 } } };
 const listeners = new Set<() => void>();
 

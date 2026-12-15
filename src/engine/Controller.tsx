@@ -3,12 +3,12 @@
 // position is re-expressed in the child's coordinates (see anchors.ts); the picture does not change at
 // that moment, so there is no cut and no fade.
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import * as THREE from 'three';
 import { LEVELS, childrenOf, pathTo, type LevelId } from '../content/levels';
 import { CELL_LAYOUT, DOCKING, MITO_COUNT, anchorAvailable, anchorCenters, anchorRadius, childAt, granuleDiameter, homeCamera, leadsTo, makeAnchor, type Anchor } from './anchors';
 import { contextDetail, nearClip, pocket } from './pocket';
-import { domRefs, getSim } from './store';
+import { domRefs } from './store';
 import { getWorld, setWorld } from './world';
 
 type Autopilot =
@@ -29,6 +29,8 @@ export const view = {
   /** Coordinate change waiting for React to swap the scene graph to the new level. */
   switching: null as THREE.Matrix4 | null,
   noticeUntil: 0,
+  /** When the person last dragged, scrolled or pressed a key (performance.now()). */
+  lastInput: -Infinity,
 };
 
 /** Fly to any level: an ancestor, a descendant, or a level on another branch (out to the shared ancestor, then in). */
@@ -43,8 +45,13 @@ export function flyTo(goal: LevelId): void {
   view.pendingZoom = 0;
 }
 
-/** Ease the view to a point of the current level (e.g. the part a mechanism step shows), optionally from direction `dir` (target to camera). */
+/**
+ * Ease the view to a point of the current level (e.g. the part a mechanism step shows), optionally from
+ * direction `dir` (target to camera). Mechanism steps play by themselves, so this does nothing while the
+ * person is steering the view (any input in the last 10 s) or the camera is flying somewhere.
+ */
 export function lookAt(at: THREE.Vector3, distance?: number, dir?: THREE.Vector3): void {
+  if (performance.now() - view.lastInput < 10000 || (view.autopilot && view.autopilot.kind !== 'settle')) return;
   view.autopilot = { kind: 'settle', at: at.clone(), distance, dir: dir?.clone().normalize() };
   view.pendingZoom = 0;
 }
@@ -248,6 +255,7 @@ export function Controller() {
       const k = e.key.toLowerCase();
       if (!['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd'].includes(k)) return;
       e.preventDefault();
+      view.lastInput = performance.now();
       if (e.type === 'keydown') keys.add(k);
       else keys.delete(k);
     };
@@ -260,6 +268,7 @@ export function Controller() {
         drag.y = e.clientY;
         drag.moved += Math.abs(dx) + Math.abs(dy);
         if (drag.moved > 4) {
+          view.lastInput = performance.now();
           if (drag.pan) pan(dx, dy);
           else {
             if (view.autopilot?.kind !== 'in') view.autopilot = null;
@@ -281,6 +290,7 @@ export function Controller() {
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      view.lastInput = performance.now();
       // A sideways two-finger swipe on a trackpad pans; up/down and pinch zoom.
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey) {
         pan(-e.deltaX, 0);
@@ -346,7 +356,6 @@ export function Controller() {
     };
   }, [gl, scene, cam, size]);
 
-  const viewOffset = useRef(0);
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
@@ -492,9 +501,6 @@ export function Controller() {
     // 7. Depth range follows the zoom (with a logarithmic depth buffer, so the ratio can be large).
     cam.near = d * 0.002;
     cam.far = d * 4000;
-    const goalOffset = getSim().panelOpen && size.width > 900 ? 190 : 0;
-    viewOffset.current += (goalOffset - viewOffset.current) * (1 - Math.exp(-dt * 8));
-    cam.setViewOffset(size.width, size.height, Math.round(viewOffset.current), 0, size.width, size.height);
     cam.updateProjectionMatrix();
 
     // 8. Scale bar, scale ladder, notices.

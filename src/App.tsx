@@ -1,18 +1,18 @@
 import { Canvas } from '@react-three/fiber';
 import { useEffect, useState } from 'react';
 import { LEVELS, ORDER, pathTo, type LevelId } from './content/levels';
+import { useAutoplay } from './engine/autoplay';
 import { Controller, flyTo, ladderFraction, view } from './engine/Controller';
 import { dockGranules } from './engine/anchors';
 import { loadAll } from './engine/data';
-import { InfoPanel } from './engine/InfoPanel';
 import { hrefFor, parseHash, replaceHash } from './engine/route';
-import { domRefs, setSim, useSim } from './engine/store';
+import { domRefs } from './engine/store';
 import { World } from './engine/World';
 import { initWorld, useWorld } from './engine/world';
 import { levelText, ui } from './i18n';
-import { PhysioPanel } from './sim/PhysioPanel';
+import { startSim } from './sim/client';
 
-export default function App({ tabs }: { tabs?: React.ReactNode }) {
+export default function App() {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>({ done: 0, total: 1 });
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -34,26 +34,24 @@ export default function App({ tabs }: { tabs?: React.ReactNode }) {
       </div>
     );
   }
-  return <Viewer tabs={tabs} />;
+  return <Viewer />;
 }
 
-function Viewer({ tabs }: { tabs?: React.ReactNode }) {
+function Viewer() {
   const w = useWorld();
   const level = w.level;
   const def = LEVELS[level];
-  const text = levelText(def.textKey);
   const crumbs = pathTo(level);
-  const sim = useSim();
   // Scenes mount once the canvas has attached its pointer events. Before that, drei's Html labels pick a
   // different parent element, move when the events attach, and the move can leave one label empty.
   const [eventsReady, setEventsReady] = useState(false);
 
   useEffect(() => replaceHash(level), [level]);
+  // The glucose model runs all the time in the background and drives what the cell does.
+  useEffect(() => startSim(), []);
+  useAutoplay(level);
   useEffect(() => {
-    const onHash = () => {
-      if (window.location.hash.startsWith('#muscle') || window.location.hash.startsWith('#neuron')) return; // another cell type: Root switches page
-      flyTo(parseHash(window.location.hash));
-    };
+    const onHash = () => flyTo(parseHash(window.location.hash));
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -61,6 +59,7 @@ function Viewer({ tabs }: { tabs?: React.ReactNode }) {
   const zoomBy = (logFactor: number) => {
     view.pivot.copy(view.target);
     view.autopilot = null;
+    view.lastInput = performance.now();
     view.pendingZoom += logFactor;
   };
 
@@ -78,10 +77,6 @@ function Viewer({ tabs }: { tabs?: React.ReactNode }) {
       </div>
 
       <header className="top">
-        <div className="brand">
-          <strong>{ui.title}</strong>
-          <span>{ui.subtitle}</span>
-        </div>
         <nav className="crumbs" aria-label="层级">
           {crumbs.map((id, i) => {
             const name = levelText(LEVELS[id].textKey).name;
@@ -101,7 +96,6 @@ function Viewer({ tabs }: { tabs?: React.ReactNode }) {
         </nav>
       </header>
 
-      {tabs}
       <Ladder level={level} />
 
       <div className="notice" ref={(el) => { domRefs.notice = el; }}>{ui.noDeeper}</div>
@@ -116,40 +110,6 @@ function Viewer({ tabs }: { tabs?: React.ReactNode }) {
             ← {ui.back}
           </button>
         )}
-        <span>{text.hint}</span>
-        {level === 'cell' && (
-          <span className="sim-controls">
-            <label>
-              <input
-                type="checkbox"
-                checked={sim.sparseGranules}
-                onChange={(e) => setSim({ sparseGranules: e.target.checked })}
-              />
-              只显示 1/10 的胰岛素颗粒
-            </label>
-            <label>
-              <input type="checkbox" checked={sim.cutaway} onChange={(e) => setSim({ cutaway: e.target.checked })} />
-              剖开细胞
-            </label>
-            <label>
-              <input type="checkbox" checked={sim.motion} onChange={(e) => setSim({ motion: e.target.checked })} />
-              细胞器运动
-            </label>
-          </span>
-        )}
-        {(level === 'atp-synthase' || level === 'catalytic-site') && (
-          <span className="sim-controls">
-            <button onClick={() => setSim({ playing: !sim.playing })}>{sim.playing ? '暂停旋转' : '继续旋转'}</button>
-            <label>
-              <input
-                type="checkbox"
-                checked={sim.showInhibitor}
-                onChange={(e) => setSim({ showInhibitor: e.target.checked })}
-              />
-              显示抑制蛋白 IF1
-            </label>
-          </span>
-        )}
       </div>
 
       <div className="scale">
@@ -157,9 +117,6 @@ function Viewer({ tabs }: { tabs?: React.ReactNode }) {
         <span ref={(el) => { domRefs.scaleLabel = el; }} />
       </div>
 
-      <PhysioPanel />
-      <InfoPanel level={level} />
-      <div className="badge">{ui.prototype}</div>
     </div>
   );
 }

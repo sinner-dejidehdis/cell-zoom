@@ -667,14 +667,13 @@ export function SnareScene({ role }: SceneProps) {
   // Bring the part a step is about to the middle of the view.
   useEffect(() => {
     if (!current) return;
-    // Targets sit left of the part shown, so it lands between the simulation panel and the text panel.
     // The last step is seen side on, looking at the cut face, so the pore's cross-section shows.
     const views: [THREE.Vector3, number, THREE.Vector3?][] = [
-      [new THREE.Vector3(25, 40, -45), 320],
-      [new THREE.Vector3(25, 40, -45), 320],
-      [new THREE.Vector3(32, 25, -40), 250],
-      [new THREE.Vector3(35, 22, -40), 280],
-      [new THREE.Vector3(-15, 0, -20), 460, new THREE.Vector3(0.12, 0.12, 1)],
+      [new THREE.Vector3(55, 40, -45), 320],
+      [new THREE.Vector3(55, 40, -45), 320],
+      [new THREE.Vector3(65, 25, -40), 250],
+      [new THREE.Vector3(62, 22, -40), 280],
+      [new THREE.Vector3(60, 0, -20), 460, new THREE.Vector3(0.12, 0.12, 1)],
     ];
     lookAt(...views[step]);
   }, [current, step]);

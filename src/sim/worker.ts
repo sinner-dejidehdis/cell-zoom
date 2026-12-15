@@ -39,8 +39,10 @@ const BUCKET_MS = 100;
 const MAX_STEPS_PER_TICK = 40000;
 
 let s: State = initialState();
-const p: Params = { ...DEFAULT_PARAMS, glucose: 5 };
-let speed = 10;
+// Glucose 11 mM: in this model the cell fires and secretes only from about 10 mM up (see tools/sim-check.mjs).
+// Real time (speed 1), like the rest of the cell's motion.
+const p: Params = { ...DEFAULT_PARAMS, glucose: 11 };
+let speed = 1;
 let running = true;
 let last = performance.now();
 let bucket = { start: 0, vmin: Infinity, vmax: -Infinity, camSum: 0, n: 0 };

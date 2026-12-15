@@ -70,7 +70,7 @@ export const LEVELS: Record<LevelId, Level> = {
   // Where a docked granule meets the plasma membrane (1 unit = 1 A); y is the membrane normal into the cell.
   'snare-complex': {
     id: 'snare-complex', parent: 'granule', sizeMeters: 2e-8, metersPerUnit: 1e-10, homeDistance: 330,
-    scene: 'snare-complex', textKey: 'snare', viewCenter: [25, 40, -45],
+    scene: 'snare-complex', textKey: 'snare', viewCenter: [55, 40, -45],
     zoom: { revealAt: 1600, enterAt: 650, exit: 1000, min: 20 },
   },
 };
